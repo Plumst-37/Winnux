@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Selector visual de ventanas abiertas para LumaDE
+CONFIG_DIR="${HOME}/.config/lumade"
+
+exec rofi \
+    -show window \
+    -show-icons \
+    -theme "${CONFIG_DIR}/rofi/spotlight.rasi"

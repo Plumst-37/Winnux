@@ -1,0 +1,829 @@
+#!/usr/bin/env python3
+"""Centro de Acción y Notificaciones estilo macOS/Win11 para LumaDE (GTK3)."""
+import json
+import os
+import signal
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+PID_FILE = "/tmp/luma-control.pid"
+CONFIG_DIR = os.path.expanduser("~/.config/lumade")
+STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
+
+
+def toggle_existing() -> None:
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r", encoding="utf-8") as f:
+                old_pid = int(f.read().strip())
+            os.kill(old_pid, signal.SIGTERM)
+            os.remove(PID_FILE)
+            sys.exit(0)
+        except (OSError, ValueError):
+            pass
+    with open(PID_FILE, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+
+
+def run_out(cmd: list[str], env_extra: dict[str, str] | None = None) -> str:
+    try:
+        env = {**os.environ, **(env_extra or {})}
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, env=env).strip()
+    except Exception:
+        return ""
+
+
+def read_state() -> dict[str, str]:
+    state = {"THEME": "dark", "EFFECTS": "auto", "NIGHT": "off"}
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                if "=" in line:
+                    k, v = line.strip().split("=", 1)
+                    state[k] = v.strip().strip('"').strip("'")
+    return state
+
+
+def write_state(state: dict[str, str]) -> None:
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        for k, v in state.items():
+            f.write(f'{k}="{v}"\n')
+
+
+def get_wifi_info() -> tuple[bool, str]:
+    enabled = run_out(["nmcli", "radio", "wifi"], {"LC_ALL": "C"}) == "enabled"
+    if not enabled:
+        return False, "Desactivado"
+    devs = run_out(["nmcli", "-t", "-f", "type,state,connection", "dev"], {"LC_ALL": "C"})
+    for line in devs.splitlines():
+        parts = line.split(":", 2)
+        if len(parts) == 3 and parts[0] == "wifi" and parts[1] == "connected":
+            return True, parts[2][:16] or "Conectado"
+    return True, "Sin conexión"
+
+
+def get_wifi_networks(rescan: bool = False) -> list[tuple[bool, str, str, bool]]:
+    flag = "yes" if rescan else "no"
+    out = run_out(
+        ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", flag],
+        {"LC_ALL": "C"},
+    )
+    nets: list[tuple[bool, str, str, bool]] = []
+    seen: set[str] = set()
+    for line in out.splitlines():
+        parts = line.split(":", 3)
+        if len(parts) < 4:
+            continue
+        in_use = parts[0].strip() == "*"
+        ssid = parts[1].strip()
+        sig = parts[2].strip()
+        sec = parts[3].strip()
+        if not ssid or ssid in seen:
+            continue
+        seen.add(ssid)
+        nets.append((in_use, ssid, sig, bool(sec and sec != "--")))
+        if len(nets) >= 8:
+            break
+    return nets
+
+
+def get_bt_info() -> tuple[bool, str]:
+    out = run_out(["bluetoothctl", "show"])
+    for line in out.splitlines():
+        if "Powered:" in line:
+            on = line.split(":", 1)[1].strip() == "yes"
+            return on, "Encendido" if on else "Apagado"
+    return False, "Apagado"
+
+
+def get_bt_devices() -> list[tuple[str, str, bool]]:
+    out = run_out(["bluetoothctl", "devices", "Paired"])
+    devs: list[tuple[str, str, bool]] = []
+    for line in out.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and parts[0] == "Device":
+            mac, name = parts[1], parts[2]
+            info = run_out(["bluetoothctl", "info", mac])
+            connected = "Connected: yes" in info
+            devs.append((mac, name, connected))
+    return devs
+
+
+def get_volume() -> int:
+    out = run_out(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+    for token in out.split():
+        if token.endswith("%"):
+            try:
+                return max(0, min(100, int(token[:-1])))
+            except ValueError:
+                pass
+    return 40
+
+
+def get_mute() -> bool:
+    return "yes" in run_out(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
+
+
+def get_brightness() -> int | None:
+    out = run_out(["brightnessctl", "-m"])
+    if not out:
+        return None
+    parts = out.split(",")
+    if len(parts) >= 4 and parts[3].endswith("%"):
+        try:
+            return max(5, min(100, int(parts[3][:-1])))
+        except ValueError:
+            pass
+    return None
+
+
+def get_notifications() -> list[tuple[str, str]]:
+    raw = run_out(["dunstctl", "history"])
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+        items = data.get("data", [[]])[0]
+        res: list[tuple[str, str]] = []
+        for n in items[:4]:
+            title = n.get("summary", {}).get("data", "") or n.get("appname", {}).get("data", "Aviso")
+            body = n.get("body", {}).get("data", "")
+            res.append((str(title)[:34], str(body).replace("\n", " ")[:52]))
+        return res
+    except Exception:
+        return []
+
+
+class ActionCenter(Gtk.Window):
+    def __init__(self) -> None:
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        self.set_default_size(368, 100)
+
+        self.apply_css()
+        self.state = read_state()
+        self.suppress_focus_close = False
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        self.stack.set_transition_duration(180)
+        self.stack.set_vhomogeneous(False)
+        self.add(self.stack)
+
+        self.build_main_page()
+        self.build_wifi_page()
+        self.build_bt_page()
+
+        self.stack.set_visible_child_name("main")
+
+        self.connect("key-press-event", self.on_key)
+        self.connect("focus-out-event", self.on_focus_out)
+        self.connect("destroy", lambda *_: self.close_clean())
+
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        geom = monitor.get_geometry()
+        self.move(geom.x + geom.width - 380, geom.y + 38)
+        self.show_all()
+        self.present()
+
+    def build_main_page(self) -> None:
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_start(16)
+        root.set_margin_end(16)
+        root.set_margin_top(14)
+        root.set_margin_bottom(14)
+
+        # Cabecera
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = Gtk.Label(label="Centro de Acción")
+        title.get_style_context().add_class("title")
+        title.set_xalign(0)
+        header.pack_start(title, True, True, 0)
+
+        btn_sys = self.make_icon_btn("", "Monitor de Sistema", lambda *_: self.launch_and_close(["xfce4-taskmanager"]))
+        btn_pwr = self.make_icon_btn("", "Energía", lambda *_: self.launch_and_close(["luma-power"]))
+        btn_pwr.get_style_context().add_class("danger")
+        header.pack_end(btn_pwr, False, False, 0)
+        header.pack_end(btn_sys, False, False, 0)
+        root.pack_start(header, False, False, 0)
+
+        # Cuadrícula 2x2: Wi-Fi y Bluetooth abren su propio sub-apartado
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        wifi_on, wifi_sub = get_wifi_info()
+        bt_on, bt_sub = get_bt_info()
+        air_on = (not wifi_on) and (not bt_on)
+        night_on = self.state.get("NIGHT", "off") == "on"
+
+        self.tile_wifi = self.make_tile("", "Wi-Fi", wifi_sub, wifi_on, self.open_wifi_page, show_arrow=True)
+        self.tile_bt = self.make_tile("", "Bluetooth", bt_sub, bt_on, self.open_bt_page, show_arrow=True)
+        self.tile_air = self.make_tile("", "Modo Avión", "Activado" if air_on else "Desactivado", air_on, self.on_toggle_air)
+        self.tile_night = self.make_tile("", "Luz Nocturna", "4200K" if night_on else "Desactivada", night_on, self.on_toggle_night)
+
+        grid.attach(self.tile_wifi[0], 0, 0, 1, 1)
+        grid.attach(self.tile_bt[0], 1, 0, 1, 1)
+        grid.attach(self.tile_air[0], 0, 1, 1, 1)
+        grid.attach(self.tile_night[0], 1, 1, 1, 1)
+        root.pack_start(grid, False, False, 0)
+
+        # Controles deslizantes (Volumen + Brillo)
+        sliders_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        sliders_box.get_style_context().add_class("card")
+
+        vol = get_volume()
+        self.vol_btn = Gtk.Button(label="" if get_mute() else "")
+        self.vol_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.vol_btn.get_style_context().add_class("slider-icon")
+        self.vol_btn.connect("clicked", self.on_mute_click)
+
+        self.vol_pct = Gtk.Label(label=f"{vol}%")
+        self.vol_pct.set_width_chars(4)
+        self.vol_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 2)
+        self.vol_scale.set_draw_value(False)
+        self.vol_scale.set_value(vol)
+        self.vol_scale.connect("value-changed", self.on_vol_changed)
+
+        vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        vol_row.pack_start(self.vol_btn, False, False, 0)
+        vol_row.pack_start(self.vol_scale, True, True, 0)
+        vol_row.pack_start(self.vol_pct, False, False, 0)
+        sliders_box.pack_start(vol_row, False, False, 0)
+
+        bri = get_brightness()
+        if bri is not None:
+            bri_icon = Gtk.Label(label="")
+            bri_icon.get_style_context().add_class("slider-icon")
+            self.bri_pct = Gtk.Label(label=f"{bri}%")
+            self.bri_pct.set_width_chars(4)
+            self.bri_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 2)
+            self.bri_scale.set_draw_value(False)
+            self.bri_scale.set_value(bri)
+            self.bri_scale.connect("value-changed", self.on_bri_changed)
+
+            bri_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            bri_row.pack_start(bri_icon, False, False, 0)
+            bri_row.pack_start(self.bri_scale, True, True, 0)
+            bri_row.pack_start(self.bri_pct, False, False, 0)
+            sliders_box.pack_start(bri_row, False, False, 0)
+
+        root.pack_start(sliders_box, False, False, 0)
+
+        # Fila compacta de tema / rendimiento
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+        theme_lbl = "  Modo Oscuro" if self.state.get("THEME", "dark") == "dark" else "  Modo Claro"
+        btn_theme = Gtk.Button(label=theme_lbl)
+        btn_theme.get_style_context().add_class("pill")
+        btn_theme.connect("clicked", self.on_toggle_theme)
+
+        fx_off = self.state.get("EFFECTS", "auto") == "off"
+        btn_fx = Gtk.Button(label="⚡  Ultra-Ligero" if fx_off else "✨  Efectos Activos")
+        btn_fx.get_style_context().add_class("pill")
+        btn_fx.connect("clicked", lambda *_: self.launch_and_close(["luma-theme"]))
+
+        mode_row.pack_start(btn_theme, True, True, 0)
+        mode_row.pack_start(btn_fx, True, True, 0)
+        root.pack_start(mode_row, False, False, 0)
+
+        # Sección de Notificaciones Recientes
+        notif_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        notif_title = Gtk.Label(label="Notificaciones")
+        notif_title.get_style_context().add_class("section-title")
+        notif_title.set_xalign(0)
+        notif_hdr.pack_start(notif_title, True, True, 0)
+
+        clear_btn = Gtk.Button(label="Limpiar")
+        clear_btn.set_relief(Gtk.ReliefStyle.NONE)
+        clear_btn.get_style_context().add_class("clear-btn")
+        clear_btn.connect("clicked", self.on_clear_notifs)
+        notif_hdr.pack_end(clear_btn, False, False, 0)
+        root.pack_start(notif_hdr, False, False, 0)
+
+        self.notif_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.populate_notifs()
+        root.pack_start(self.notif_box, False, False, 0)
+
+        self.stack.add_named(root, "main")
+
+    def build_wifi_page(self) -> None:
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        page.set_margin_start(16)
+        page.set_margin_end(16)
+        page.set_margin_top(14)
+        page.set_margin_bottom(14)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        back = self.make_icon_btn("", "Volver", lambda *_: self.go_main())
+        title = Gtk.Label(label="Wi-Fi")
+        title.get_style_context().add_class("title")
+        title.set_xalign(0)
+        rescan = self.make_icon_btn("", "Buscar redes", lambda *_: self.refresh_wifi_page(rescan=True))
+        self.wifi_switch = Gtk.Switch()
+        self.wifi_switch.connect("notify::active", self.on_wifi_switch)
+
+        hdr.pack_start(back, False, False, 0)
+        hdr.pack_start(title, True, True, 0)
+        hdr.pack_end(self.wifi_switch, False, False, 0)
+        hdr.pack_end(rescan, False, False, 0)
+        page.pack_start(hdr, False, False, 0)
+
+        self.wifi_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        page.pack_start(self.wifi_list_box, True, True, 0)
+
+        adv = Gtk.Button(label="  Configuración avanzada de red")
+        adv.get_style_context().add_class("pill")
+        adv.connect("clicked", lambda *_: self.launch_and_close(["nm-connection-editor"]))
+        page.pack_end(adv, False, False, 0)
+
+        self.stack.add_named(page, "wifi")
+
+    def build_bt_page(self) -> None:
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        page.set_margin_start(16)
+        page.set_margin_end(16)
+        page.set_margin_top(14)
+        page.set_margin_bottom(14)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        back = self.make_icon_btn("", "Volver", lambda *_: self.go_main())
+        title = Gtk.Label(label="Bluetooth")
+        title.get_style_context().add_class("title")
+        title.set_xalign(0)
+        self.bt_switch = Gtk.Switch()
+        self.bt_switch.connect("notify::active", self.on_bt_switch)
+
+        hdr.pack_start(back, False, False, 0)
+        hdr.pack_start(title, True, True, 0)
+        hdr.pack_end(self.bt_switch, False, False, 0)
+        page.pack_start(hdr, False, False, 0)
+
+        self.bt_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        page.pack_start(self.bt_list_box, True, True, 0)
+
+        pair_btn = Gtk.Button(label="  Buscar y vincular dispositivos")
+        pair_btn.get_style_context().add_class("pill")
+        pair_btn.connect("clicked", lambda *_: self.launch_and_close(["blueman-manager"]))
+        page.pack_end(pair_btn, False, False, 0)
+
+        self.stack.add_named(page, "bt")
+
+    def apply_css(self) -> None:
+        css = b"""
+        window {
+            background-color: #14111F;
+            border: 1px solid #4A3E70;
+            border-radius: 18px;
+        }
+        .title {
+            color: #F5F2FC;
+            font-family: "Inter SemiBold", Inter, Sans;
+            font-size: 14.5px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+        }
+        .section-title {
+            color: #9C94B8;
+            font-family: "Inter SemiBold", Inter, Sans;
+            font-size: 11.5px;
+            font-weight: 600;
+        }
+        .icon-btn {
+            background-color: #211C33;
+            color: #E8E2F7;
+            border: 1px solid #362D54;
+            border-radius: 9px;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 12px;
+            padding: 5px 10px;
+        }
+        .icon-btn:hover {
+            background-color: #2E2647;
+            border-color: #9D6BFF;
+        }
+        .danger { color: #FB7185; }
+        .tile {
+            background-color: #1E192E;
+            border: 1px solid #332B4D;
+            border-radius: 14px;
+            padding: 10px 11px;
+        }
+        .tile-active {
+            background-color: #2F2152;
+            border: 1px solid #9D6BFF;
+        }
+        .tile-btn {
+            background: transparent;
+            border: none;
+            padding: 0;
+        }
+        .tile-badge {
+            background-color: #2D2545;
+            border-radius: 50%;
+            min-width: 30px;
+            min-height: 30px;
+            color: #C084FC;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 13px;
+        }
+        .tile-active .tile-badge {
+            background-color: #9D6BFF;
+            color: #FFFFFF;
+        }
+        .tile-title {
+            color: #F5F2FC;
+            font-family: "Inter SemiBold", Inter, Sans;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .tile-sub {
+            color: #9C94B8;
+            font-family: Inter, Sans;
+            font-size: 10.5px;
+        }
+        .tile-arrow {
+            color: #8E85AD;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 10.5px;
+        }
+        .card {
+            background-color: #1E192E;
+            border: 1px solid #332B4D;
+            border-radius: 14px;
+            padding: 11px 13px;
+        }
+        .slider-icon {
+            color: #C084FC;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 14px;
+            padding: 0 4px;
+            border: none;
+            background: transparent;
+        }
+        label {
+            color: #F5F2FC;
+            font-family: Inter, Sans;
+            font-size: 12px;
+        }
+        switch {
+            background-color: #322A4D;
+            border-radius: 12px;
+        }
+        switch:checked {
+            background-color: #9D6BFF;
+        }
+        scale trough {
+            background-color: #322A4D;
+            border-radius: 6px;
+            min-height: 7px;
+        }
+        scale highlight {
+            background-color: #9D6BFF;
+            border-radius: 6px;
+            min-height: 7px;
+        }
+        scale slider {
+            background-color: #FFFFFF;
+            border: 2px solid #9D6BFF;
+            border-radius: 50%;
+            min-width: 15px;
+            min-height: 15px;
+            margin: -4px 0;
+        }
+        .pill {
+            background-color: #1E192E;
+            border: 1px solid #332B4D;
+            border-radius: 11px;
+            color: #E8E2F7;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 11.5px;
+            padding: 8px 10px;
+        }
+        .pill:hover {
+            background-color: #2E2647;
+            border-color: #9D6BFF;
+        }
+        .net-item {
+            background-color: #1B1729;
+            border: 1px solid #2E2745;
+            border-radius: 11px;
+            color: #F5F2FC;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 12px;
+            padding: 9px 12px;
+        }
+        .net-item:hover {
+            background-color: #2B2440;
+            border-color: #5C4B8A;
+        }
+        .net-active {
+            background-color: #2F2152;
+            border: 1px solid #9D6BFF;
+        }
+        .clear-btn {
+            color: #C084FC;
+            font-family: "Inter SemiBold", Inter, Sans;
+            font-size: 11px;
+            padding: 2px 6px;
+        }
+        .notif-card {
+            background-color: #1B1729;
+            border: 1px solid #2E2745;
+            border-left: 3px solid #9D6BFF;
+            border-radius: 10px;
+            padding: 8px 11px;
+        }
+        .notif-title {
+            color: #F5F2FC;
+            font-family: "Inter SemiBold", Inter, Sans;
+            font-size: 11.5px;
+            font-weight: 600;
+        }
+        .notif-body {
+            color: #9C94B8;
+            font-size: 11px;
+        }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    def make_icon_btn(self, icon: str, tip: str, cb) -> Gtk.Button:
+        btn = Gtk.Button(label=icon)
+        btn.set_tooltip_text(tip)
+        btn.get_style_context().add_class("icon-btn")
+        btn.connect("clicked", cb)
+        return btn
+
+    def make_tile(self, icon: str, title: str, sub: str, active: bool, cb, show_arrow: bool = False):
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        outer.get_style_context().add_class("tile")
+        if active:
+            outer.get_style_context().add_class("tile-active")
+
+        main_btn = Gtk.Button()
+        main_btn.set_relief(Gtk.ReliefStyle.NONE)
+        main_btn.get_style_context().add_class("tile-btn")
+        main_btn.connect("clicked", cb)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+        ic = Gtk.Label(label=icon)
+        ic.set_halign(Gtk.Align.CENTER)
+        ic.set_valign(Gtk.Align.CENTER)
+        ic.get_style_context().add_class("tile-badge")
+        txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        t_lbl = Gtk.Label(label=title)
+        t_lbl.set_xalign(0)
+        t_lbl.get_style_context().add_class("tile-title")
+        s_lbl = Gtk.Label(label=sub)
+        s_lbl.set_xalign(0)
+        s_lbl.get_style_context().add_class("tile-sub")
+        txt.pack_start(t_lbl, False, False, 0)
+        txt.pack_start(s_lbl, False, False, 0)
+        row.pack_start(ic, False, False, 0)
+        row.pack_start(txt, True, True, 0)
+
+        if show_arrow:
+            arr = Gtk.Label(label="")
+            arr.get_style_context().add_class("tile-arrow")
+            row.pack_end(arr, False, False, 0)
+
+        main_btn.add(row)
+        outer.pack_start(main_btn, True, True, 0)
+        return outer, s_lbl
+
+    def set_tile_state(self, tile_tuple, active: bool, sub: str) -> None:
+        outer, s_lbl = tile_tuple
+        ctx = outer.get_style_context()
+        if active:
+            ctx.add_class("tile-active")
+        else:
+            ctx.remove_class("tile-active")
+        s_lbl.set_text(sub)
+
+    def go_main(self) -> None:
+        self.refresh_network_tiles()
+        self.stack.set_visible_child_name("main")
+
+    def open_wifi_page(self, _btn) -> None:
+        self.refresh_wifi_page(rescan=False)
+        self.stack.set_visible_child_name("wifi")
+
+    def open_bt_page(self, _btn) -> None:
+        self.refresh_bt_page()
+        self.stack.set_visible_child_name("bt")
+
+    def refresh_wifi_page(self, rescan: bool = False) -> None:
+        on, _ = get_wifi_info()
+        self.wifi_switch.handler_block_by_func(self.on_wifi_switch)
+        self.wifi_switch.set_active(on)
+        self.wifi_switch.handler_unblock_by_func(self.on_wifi_switch)
+
+        for child in self.wifi_list_box.get_children():
+            self.wifi_list_box.remove(child)
+
+        if not on:
+            lbl = Gtk.Label(label="Wi-Fi desactivado")
+            lbl.get_style_context().add_class("notif-body")
+            self.wifi_list_box.pack_start(lbl, False, False, 8)
+        else:
+            nets = get_wifi_networks(rescan=rescan)
+            if not nets:
+                lbl = Gtk.Label(label="No se encontraron redes cercanas")
+                lbl.get_style_context().add_class("notif-body")
+                self.wifi_list_box.pack_start(lbl, False, False, 8)
+            for in_use, ssid, sig, locked in nets:
+                mark = "✔  " if in_use else "  "
+                lock_ic = "  " if locked else ""
+                btn = Gtk.Button()
+                btn.get_style_context().add_class("net-item")
+                if in_use:
+                    btn.get_style_context().add_class("net-active")
+                hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                l1 = Gtk.Label(label=f"{mark}{ssid}")
+                l1.set_xalign(0)
+                l2 = Gtk.Label(label=f"{sig}%{lock_ic}")
+                l2.get_style_context().add_class("tile-sub")
+                hb.pack_start(l1, True, True, 0)
+                hb.pack_end(l2, False, False, 0)
+                btn.add(hb)
+                btn.connect("clicked", lambda _b, s=ssid: self.connect_wifi(s))
+                self.wifi_list_box.pack_start(btn, False, False, 0)
+        self.wifi_list_box.show_all()
+
+    def connect_wifi(self, ssid: str) -> None:
+        rc = subprocess.call(["nmcli", "dev", "wifi", "connect", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if rc != 0:
+            self.launch_and_close(["luma-wifi"])
+        else:
+            self.refresh_wifi_page(rescan=False)
+
+    def on_wifi_switch(self, switch: Gtk.Switch, _pspec) -> None:
+        subprocess.call(["nmcli", "radio", "wifi", "on" if switch.get_active() else "off"], stderr=subprocess.DEVNULL)
+        GLib.timeout_add(450, lambda: (self.refresh_wifi_page(False), False)[1])
+
+    def refresh_bt_page(self) -> None:
+        on, _ = get_bt_info()
+        self.bt_switch.handler_block_by_func(self.on_bt_switch)
+        self.bt_switch.set_active(on)
+        self.bt_switch.handler_unblock_by_func(self.on_bt_switch)
+
+        for child in self.bt_list_box.get_children():
+            self.bt_list_box.remove(child)
+
+        if not on:
+            lbl = Gtk.Label(label="Bluetooth apagado")
+            lbl.get_style_context().add_class("notif-body")
+            self.bt_list_box.pack_start(lbl, False, False, 8)
+        else:
+            devs = get_bt_devices()
+            if not devs:
+                lbl = Gtk.Label(label="Sin dispositivos vinculados")
+                lbl.get_style_context().add_class("notif-body")
+                self.bt_list_box.pack_start(lbl, False, False, 8)
+            for mac, name, connected in devs:
+                btn = Gtk.Button()
+                btn.get_style_context().add_class("net-item")
+                if connected:
+                    btn.get_style_context().add_class("net-active")
+                hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                l1 = Gtk.Label(label=f"  {name}")
+                l1.set_xalign(0)
+                l2 = Gtk.Label(label="Conectado" if connected else "Conectar")
+                l2.get_style_context().add_class("tile-sub")
+                hb.pack_start(l1, True, True, 0)
+                hb.pack_end(l2, False, False, 0)
+                btn.add(hb)
+                btn.connect("clicked", lambda _b, m=mac, c=connected: self.toggle_bt_dev(m, c))
+                self.bt_list_box.pack_start(btn, False, False, 0)
+        self.bt_list_box.show_all()
+
+    def toggle_bt_dev(self, mac: str, connected: bool) -> None:
+        act = "disconnect" if connected else "connect"
+        subprocess.Popen(["bluetoothctl", act, mac], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        GLib.timeout_add(900, lambda: (self.refresh_bt_page(), False)[1])
+
+    def on_bt_switch(self, switch: Gtk.Switch, _pspec) -> None:
+        subprocess.call(["bluetoothctl", "power", "on" if switch.get_active() else "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        GLib.timeout_add(350, lambda: (self.refresh_bt_page(), False)[1])
+
+    def populate_notifs(self) -> None:
+        for child in self.notif_box.get_children():
+            self.notif_box.remove(child)
+        notifs = get_notifications()
+        if not notifs:
+            empty = Gtk.Label(label="Sin notificaciones recientes")
+            empty.get_style_context().add_class("notif-body")
+            empty.set_xalign(0)
+            self.notif_box.pack_start(empty, False, False, 2)
+        else:
+            for title, body in notifs:
+                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                card.get_style_context().add_class("notif-card")
+                t = Gtk.Label(label=title)
+                t.set_xalign(0)
+                t.get_style_context().add_class("notif-title")
+                card.pack_start(t, False, False, 0)
+                if body:
+                    b = Gtk.Label(label=body)
+                    b.set_xalign(0)
+                    b.get_style_context().add_class("notif-body")
+                    card.pack_start(b, False, False, 0)
+                self.notif_box.pack_start(card, False, False, 0)
+        self.notif_box.show_all()
+
+    def on_clear_notifs(self, _btn) -> None:
+        subprocess.call(["dunstctl", "history-clear"], stderr=subprocess.DEVNULL)
+        self.populate_notifs()
+
+    def on_toggle_air(self, _btn) -> None:
+        wifi_on, _ = get_wifi_info()
+        bt_on, _ = get_bt_info()
+        air_on = (not wifi_on) and (not bt_on)
+        if air_on:
+            subprocess.call(["nmcli", "radio", "all", "on"], stderr=subprocess.DEVNULL)
+            subprocess.call(["bluetoothctl", "power", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.call(["nmcli", "radio", "all", "off"], stderr=subprocess.DEVNULL)
+            subprocess.call(["bluetoothctl", "power", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        GLib.timeout_add(400, self.refresh_network_tiles)
+
+    def refresh_network_tiles(self) -> bool:
+        w_on, w_sub = get_wifi_info()
+        b_on, b_sub = get_bt_info()
+        a_on = (not w_on) and (not b_on)
+        self.set_tile_state(self.tile_wifi, w_on, w_sub)
+        self.set_tile_state(self.tile_bt, b_on, b_sub)
+        self.set_tile_state(self.tile_air, a_on, "Activado" if a_on else "Desactivado")
+        return False
+
+    def on_toggle_night(self, _btn) -> None:
+        night_on = self.state.get("NIGHT", "off") == "on"
+        if night_on:
+            subprocess.Popen(["redshift", "-x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.state["NIGHT"] = "off"
+            self.set_tile_state(self.tile_night, False, "Desactivada")
+        else:
+            subprocess.Popen(["redshift", "-P", "-O", "4200"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.state["NIGHT"] = "on"
+            self.set_tile_state(self.tile_night, True, "4200K")
+        write_state(self.state)
+
+    def on_vol_changed(self, widget: Gtk.Scale) -> None:
+        val = int(widget.get_value())
+        self.vol_pct.set_text(f"{val}%")
+        subprocess.Popen(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def on_mute_click(self, _btn) -> None:
+        subprocess.call(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], stderr=subprocess.DEVNULL)
+        self.vol_btn.set_label("" if get_mute() else "")
+
+    def on_bri_changed(self, widget: Gtk.Scale) -> None:
+        val = int(widget.get_value())
+        self.bri_pct.set_text(f"{val}%")
+        subprocess.Popen(["brightnessctl", "set", f"{val}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def on_toggle_theme(self, _btn) -> None:
+        target = "light" if self.state.get("THEME", "dark") == "dark" else "dark"
+        self.launch_and_close(["luma-theme", target])
+
+    def launch_and_close(self, cmd: list[str]) -> None:
+        self.close_clean()
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def on_key(self, _widget, event: Gdk.EventKey) -> None:
+        if event.keyval == Gdk.KEY_Escape:
+            if self.stack.get_visible_child_name() != "main":
+                self.go_main()
+            else:
+                self.close_clean()
+
+    def on_focus_out(self, *_args) -> None:
+        if not self.suppress_focus_close:
+            self.close_clean()
+
+    def close_clean(self) -> None:
+        if os.path.exists(PID_FILE):
+            try:
+                os.remove(PID_FILE)
+            except OSError:
+                pass
+        Gtk.main_quit()
+
+
+if __name__ == "__main__":
+    toggle_existing()
+    ActionCenter()
+    Gtk.main()

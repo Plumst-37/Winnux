@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Muestra solo el icono de volumen para evitar ruido visual en la barra
+if ! command -v pactl >/dev/null 2>&1; then
+    echo ""
+    exit 0
+fi
+
+muted=$(pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{print $2}')
+vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | grep -oE '[0-9]+%' | head -n 1 | tr -d '%')
+
+if [ "$muted" = "yes" ]; then
+    echo "%{F#FB7185}%{F-}"
+elif [ -z "$vol" ] || [ "$vol" -lt 30 ]; then
+    echo ""
+elif [ "$vol" -lt 70 ]; then
+    echo ""
+else
+    echo ""
+fi

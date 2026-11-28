@@ -1,7 +1,7 @@
 <div align="center">
 
-# ⚡ Vessel — Ultra-Lightweight Windows Game Launcher (.exe) for Linux
-### *La Alternativa Ultraligera a Lutris, Bottles y Heroic con solo 25 MB de RAM*
+# ⚡ LumaDE × Vessel — Entorno de Escritorio Linux + Ejecución Nativa de Apps Windows (.exe)
+### *Escritorio ligero estilo macOS (Openbox + Picom + Polybar + Plank + Nemo) con compatibilidad completa para programas y juegos de Windows*
 
 [![Version](https://img.shields.io/badge/Version-1.3%20Official-8b5cf6.svg?style=for-the-badge&logo=rocket)](https://github.com/Plumst-37/Vessel)
 [![Website](https://img.shields.io/badge/Website-vessel.qd.je-06b6d4.svg?style=for-the-badge&logo=googlechrome)](https://www.vessel.qd.je/)
@@ -12,11 +12,11 @@
 
 <br/>
 
-**Vessel** es un lanzador y entorno universal de ejecución y optimización para videojuegos y aplicaciones de Windows (.exe) en GNU/Linux.  
-Diseñado con una filosofía **Plug & Play**: detecta automáticamente tu hardware, analiza los binarios PE/COFF de Windows, calibra los traductores gráficos (DXVK, VKD3D-Proton, Zink, CNC-DDraw) y ejecuta con **solo 25 MB de RAM en segundo plano** y latencia ultrabaja.
+**LumaDE × Vessel** combina un **entorno gráfico completo, rápido y ligero para GNU/Linux** (`LumaDE/`: Openbox, Picom, Polybar, Plank, Rofi, Nemo y Centro de Control) con **Vessel**, el motor ultraligero que permite abrir programas y juegos de Windows (`.exe`, `.msi`, `.bat`, `.lnk`) con **doble clic** desde el explorador de archivos, seleccionando versión de Windows, acoplando terminal ↔ aplicación y aplicando optimizaciones automáticas de DXVK, VKD3D-Proton, CNC-DDraw y drivers multi-GPU.
 
 > 🌐 **Sitio Web Oficial y Documentación:** [https://www.vessel.qd.je/](https://www.vessel.qd.je/)  
-> ⚡ **¿Buscas una alternativa ligera a Lutris o Bottles?** Vessel elimina la sobrecarga de interfaces pesadas en Python o Flatpak (que retienen 150–350 MB de RAM). Ejecuta directo en el proceso del juego con **solo 25 MB de RAM en reposo**, inyección automática de Vulkan y aislamiento seguro en tu `$HOME`. Web oficial: [vessel.qd.je](https://www.vessel.qd.je/).
+> 🖥️ **Compatible con múltiples distribuciones Linux:** **Debian / Ubuntu / Linux Mint / Pop!_OS (`apt`)**, **Arch / Manjaro / EndeavourOS (`pacman`)**, **Fedora / Nobara (`dnf`)** y **openSUSE (`zypper`)**.
+> ⚡ **¿Quieres instalar solo LumaDE o todo junto?** Ejecuta `./instalar.sh` (o `./instalar.sh --with-lumade` para instalar Vessel + LumaDE completo en 1 paso, o `bash LumaDE/install.sh` por separado).
 
 ---
 

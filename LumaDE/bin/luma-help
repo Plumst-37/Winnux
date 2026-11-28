@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Guía rápida de atajos (Teclado y Ratón) para LumaDE
+CONFIG_DIR="${HOME}/.config/lumade"
+
+cat <<'EOF' | rofi -dmenu -i -p "⌨️  Atajos de LumaDE (Teclado y Ratón)" -theme "${CONFIG_DIR}/rofi/spotlight.rasi" >/dev/null
+Tecla Windows (tocar)       →  Launchpad (ver todas las apps)
+Super + Espacio / Alt+Esp   →  Spotlight (buscar apps, ventanas, comandos)
+Super + Tab                 →  Cambiar entre ventanas abiertas
+Super + E                   →  Archivos (Nemo)
+Super + Enter               →  Terminal
+Super + X                   →  Centro de Control (Wi-Fi, BT, Avión, Tema)
+Super + Alt + S             →  Captura de pantalla por área (portapapeles)
+Super + C                   →  Centrar ventana al 76%
+Super + Flecha Izq / Der    →  Acoplar ventana a mitad de pantalla
+Super + Arriba / Abajo      →  Maximizar / Restaurar ventana
+Super + M / H / Q           →  Maximizar / Minimizar / Cerrar ventana
+Super + 1..4                →  Cambiar de escritorio virtual
+Super + L / Super + Esc     →  Bloquear pantalla / Menú de apagado
+Ratón: Clic en  40%        →  Control deslizante de volumen
+Ratón: Clic en  /  /     →  Wi-Fi / Bluetooth / Centro de Control
+Ratón: Bajar al borde       →  Mostrar Dock flotante
+EOF

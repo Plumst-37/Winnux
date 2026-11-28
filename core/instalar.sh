@@ -847,6 +847,40 @@ chown "$TARGET_USER:$TARGET_USER" "${DIR}/.instalado" 2>/dev/null || true
 > "${DIR}/version.txt" 2>/dev/null || true
 chown "$TARGET_USER:$TARGET_USER" "${DIR}/version.txt" 2>/dev/null || true
 
+# Integración opcional / recomendada del entorno gráfico LumaDE
+INSTALL_LUMADE_MODE="ask"
+for arg in "$@"; do
+    case "$arg" in
+        --with-lumade) INSTALL_LUMADE_MODE="yes" ;;
+        --no-lumade)   INSTALL_LUMADE_MODE="no" ;;
+    esac
+done
+
+if [ -f "${DIR}/LumaDE/install.sh" ] && [ "$INSTALL_LUMADE_MODE" != "no" ]; then
+    DO_LUMADE=0
+    if [ "$INSTALL_LUMADE_MODE" = "yes" ]; then
+        DO_LUMADE=1
+    elif [ -t 0 ]; then
+        echo ""
+        echo -e "${C_CYAN}╔══════════════════════════════════════════════════════════════════════╗${C_RESET}"
+        echo -e "${C_CYAN}║${C_RESET}   ${C_BOLD}✨ ENTORNO GRÁFICO LUMADE (Multi-Distro + Doble Clic en .exe) ✨${C_RESET}   ${C_CYAN}║${C_RESET}"
+        echo -e "${C_CYAN}╚══════════════════════════════════════════════════════════════════════╝${C_RESET}"
+        read -r -p "¿Deseas instalar también el entorno gráfico LumaDE? [S/n]: " resp_luma
+        if [[ -z "$resp_luma" || "$resp_luma" =~ ^[SsYy]$ ]]; then
+            DO_LUMADE=1
+        fi
+    fi
+
+    if [ "$DO_LUMADE" -eq 1 ]; then
+        chmod +x "${DIR}/LumaDE/install.sh" "${DIR}/LumaDE/uninstall.sh" "${DIR}/LumaDE/bin/"* "${DIR}/LumaDE/session/luma-session" 2>/dev/null || true
+        if [ "$EUID" -eq 0 ] && [ -n "${TARGET_USER:-}" ] && [ "$TARGET_USER" != "root" ]; then
+            su - "$TARGET_USER" -c "bash '${DIR}/LumaDE/install.sh'" || true
+        else
+            bash "${DIR}/LumaDE/install.sh" || true
+        fi
+    fi
+fi
+
 echo ""
 echo -e "${C_BOLD}${C_GREEN}🎉 ¡INSTALACIÓN COMPLETADA CON ÉXITO! 🎉${C_RESET}"
 echo -e "${C_WHITE}Tu PC ahora está optimizada y lista para correr cualquier juego o programa con Vessel.${C_RESET}"

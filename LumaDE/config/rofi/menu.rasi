@@ -1,0 +1,55 @@
+@import "~/.config/lumade/rofi/colors.rasi"
+
+configuration {
+    font: "Inter Medium 10.5";
+    kb-cancel: "Escape,Control+g,Control+bracketleft,Super_L,Super_R";
+}
+
+* {
+    background-color: transparent;
+    text-color: @fg;
+}
+
+window {
+    width: 360px;
+    background-color: #14111FF5;
+    border: 1px;
+    border-color: #4A3E70;
+    border-radius: 16px;
+    padding: 16px;
+}
+
+mainbox {
+    spacing: 10px;
+}
+
+inputbar {
+    background-color: #211C33;
+    border-radius: 10px;
+    padding: 10px 14px;
+    children: [ prompt ];
+}
+
+prompt {
+    font: "Inter SemiBold 11";
+    text-color: #C084FC;
+}
+
+listview {
+    lines: 6;
+    fixed-height: false;
+    scrollbar: false;
+    spacing: 5px;
+}
+
+element {
+    padding: 11px 14px;
+    border-radius: 10px;
+}
+
+element selected {
+    background-color: #36255C;
+    border: 1px;
+    border-color: #9D6BFF;
+    text-color: #FFFFFF;
+}
