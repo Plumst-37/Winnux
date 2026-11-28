@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# LumaDE - Lanzador gráfico de doble clic para ejecutables de Windows (.exe/.msi/.bat/.lnk)
+# Sin ventana de terminal: usa splash centrado + selector de versión de Windows + diálogo gráfico ante errores.
+
+TARGET="${1:-}"
+RECONFIGURE=0
+if [ "${1:-}" = "--reconfigure" ] || [ "${1:-}" = "-r" ]; then
+    RECONFIGURE=1
+    TARGET="${2:-}"
+fi
+
+if [ -z "$TARGET" ]; then
+    exit 1
+fi
+
+# Convertir URI file:// a ruta local si el gestor de archivos la envía así
+if [[ "$TARGET" == file://* ]]; then
+    TARGET="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(urllib.parse.urlparse(sys.argv[1]).path))' "$TARGET" 2>/dev/null || echo "${TARGET#file://}")"
+fi
+
+if [ -e "$TARGET" ]; then
+    TARGET="$(realpath "$TARGET" 2>/dev/null || echo "$TARGET")"
+fi
+
+[ -e "$TARGET" ] || exit 1
+APP_NAME="$(basename "$TARGET")"
+
+mkdir -p "${HOME}/.cache/lumade" 2>/dev/null || true
+LOG_FILE="${HOME}/.cache/lumade/win-run.log"
+
+find_bin() {
+    local name="$1"
+    for cand in \
+        "${HOME}/.local/bin/${name}" \
+        "$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/${name}" \
+        "/usr/local/bin/${name}"; do
+        if [ -x "$cand" ]; then
+            echo "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+REG_BIN="$(find_bin luma-win-register || true)"
+SPLASH_BIN="$(find_bin luma-win-splash || true)"
+
+VESSEL_BIN=""
+for cand in "${HOME}/.local/bin/vessel" "${HOME}/Vessel/vessel.sh" "${HOME}/Documentos/Juegos/Vessel/vessel.sh" "$(command -v vessel 2>/dev/null || true)"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+        VESSEL_BIN="$cand"
+        break
+    fi
+done
+
+if [ -n "$REG_BIN" ]; then
+    if [ "$RECONFIGURE" -eq 1 ]; then
+        "$REG_BIN" --reconfigure "$TARGET"
+    else
+        "$REG_BIN" "$TARGET"
+    fi
+    [ $? -eq 2 ] && exit 0
+fi
+
+while true; do
+    export VESSEL_SESSION_ID="luma_$$_$(date +%s)"
+    SPLASH_STOP="/tmp/.luma_splash_stop_$$"
+    rm -f "$SPLASH_STOP" 2>/dev/null || true
+    SPLASH_PID=""
+    if [ -n "$SPLASH_BIN" ] && [ -n "${DISPLAY:-}" ]; then
+        "$SPLASH_BIN" "$APP_NAME" "$SPLASH_STOP" >/dev/null 2>&1 &
+        SPLASH_PID=$!
+    fi
+
+    START_TS=$(date +%s)
+    cd "$(dirname "$TARGET")" 2>/dev/null || true
+
+    if [ -n "$VESSEL_BIN" ]; then
+        "$VESSEL_BIN" run "$TARGET" >>"$LOG_FILE" 2>&1
+        RC=$?
+    else
+        # Fallback directo con Wine si Vessel no está instalado
+        export WINEPREFIX="${WINEPREFIX:-${HOME}/.wine}"
+        export WINEDEBUG="-all"
+        case "${TARGET##*.}" in
+            msi|MSI) wine msiexec /i "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            bat|BAT|cmd|CMD) wine cmd /c "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            *) wine "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+        esac
+        RC=$?
+    fi
+
+    END_TS=$(date +%s)
+    DURATION=$((END_TS - START_TS))
+
+    touch "$SPLASH_STOP" 2>/dev/null || true
+    [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null || true
+    rm -f "$SPLASH_STOP" 2>/dev/null || true
+
+    ERR_CODE=""
+    if [ "$RC" -ne 0 ]; then
+        ERR_CODE="WIN-ERR-${RC}"
+    elif [ "$DURATION" -lt 6 ]; then
+        ERR_CODE="WIN-QUICK-EXIT"
+    fi
+
+    if [ -n "$ERR_CODE" ] && [ -n "$REG_BIN" ] && [ -n "${DISPLAY:-}" ]; then
+        "$REG_BIN" --reconfigure --error-code "$ERR_CODE" "$TARGET"
+        REG_RC=$?
+        if [ "$REG_RC" -eq 0 ]; then
+            continue
+        fi
+    fi
+    break
+done
+
+exit "${RC:-0}"

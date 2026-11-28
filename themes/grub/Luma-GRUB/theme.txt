@@ -1,0 +1,68 @@
+# Luma-GRUB — Tema morado minimalista y profesional para GRUB
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#0D0B14"
+terminal-box: "terminal_box_*.png"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ label {
+    left = 0
+    top = 12%
+    width = 100%
+    align = "center"
+    text = "LumaDE"
+    color = "#C084FC"
+    font = "DejaVu Sans Bold 24"
+}
+
++ label {
+    left = 0
+    top = 18%
+    width = 100%
+    align = "center"
+    text = "Selecciona el sistema para iniciar"
+    color = "#9C94B8"
+    font = "DejaVu Sans Regular 13"
+}
+
++ boot_menu {
+    left = 24%
+    top = 28%
+    width = 52%
+    height = 46%
+    item_font = "DejaVu Sans Regular 14"
+    item_color = "#D8CCF8"
+    selected_item_font = "DejaVu Sans Bold 14"
+    selected_item_color = "#FFFFFF"
+    icon_width = 0
+    icon_height = 0
+    item_height = 38
+    item_padding = 12
+    item_spacing = 8
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    left = 0
+    top = 82%
+    width = 100%
+    align = "center"
+    text = "Iniciando automáticamente en %d s"
+    color = "#9D6BFF"
+    font = "DejaVu Sans Regular 13"
+}
+
++ label {
+    left = 0
+    top = 90%
+    width = 100%
+    align = "center"
+    text = "↑ ↓ Seleccionar   •   Enter Iniciar   •   E Editar"
+    color = "#7D7499"
+    font = "DejaVu Sans Regular 11"
+}

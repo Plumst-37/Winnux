@@ -1,59 +1,20 @@
-# Prefijos y entornos de Wine generados localmente
+__pycache__/
+*.pyc
+*.log
+*.tmp
+*.bak
+*.cfg
+*.db
+*.exe
+*.dll
+*.msi
+*.asi
+.agents/
+.instalado
+.version_instalada
+.gameranger_prefs_backup/
 wineprefix/
-prefixes/
-wine-tkg-git/
-wine-tkg-build/
 runners/
 librerias/
 librerias_cache/
 programas_portables/
-
-# Base de datos personal de juegos del usuario (no se sobreescribe al actualizar)
-programas.db
-datos/programas.db
-programas_usuario.db
-datos/programas_usuario.db
-.gameranger_prefs_backup/
-datos/.gameranger_prefs_backup/
-.instalado
-.version_instalada
-
-# Carpeta de exportación limpia para GitHub
-Subir Github/
-
-# Archivos temporales y registros
-*.log
-*.tmp
-*.bak
-*.vessel_bak
-*.vessel_orig
-perfil_hardware.cfg
-config/perfil_hardware.cfg
-config/config_rendimiento.cfg
-config_rendimiento.cfg
-config/dxvk.conf
-.smart_perf_listo
-.winver_configurados
-__pycache__/
-core/__pycache__/
-*.pyc
-/dxvk.conf
-
-# Dependencias binarias de terceros y ejecutables descargados dinámicamente (Cumplimiento GPLv3)
-datos/GameRanger/
-datos/GameRangerSetup.exe
-GameRangerSetup.exe
-*.exe
-*.dll
-*.asi
-*.msi
-
-# Binarios y descargas dinámicas en drivers/ (Cumplimiento GPLv3 - Solo se versionan configs .conf y scripts)
-drivers/*/x64/
-drivers/*/x32/
-drivers/*/x86/
-drivers/*/*.tar.gz
-drivers/*/*.tar.xz
-drivers/*/*.zip
-drivers/*/*.so
-

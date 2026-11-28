@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Gestor rápido de Wi-Fi para LumaDE
+CONFIG_DIR="${HOME}/.config/lumade"
+
+wifi_state=$(LC_ALL=C nmcli radio wifi 2>/dev/null || echo "disabled")
+if [ "$wifi_state" = "enabled" ]; then
+    toggle_opt="  Desactivar Wi-Fi"
+    rescan_opt="  Actualizar redes"
+    networks=$(LC_ALL=C nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list --rescan no 2>/dev/null | \
+        awk -F: '$2!="" {
+            mark = ($1=="*" ? "✔ " : "   ");
+            lock = ($4!="" && $4!="--" ? "" : "");
+            printf "%s%s  (%s%% %s)\n", mark, $2, $3, lock
+        }' | head -n 12)
+else
+    toggle_opt="  Activar Wi-Fi"
+    rescan_opt=""
+    networks=""
+fi
+
+adv_opt="  Configuración avanzada de red"
+back_opt="  Volver al Centro de Control"
+
+menu="${toggle_opt}"
+[ -n "$rescan_opt" ] && menu="${menu}\n${rescan_opt}"
+[ -n "$networks" ] && menu="${menu}\n${networks}"
+menu="${menu}\n${adv_opt}\n${back_opt}"
+
+chosen=$(printf "%b" "$menu" | rofi -dmenu -i -p "  Wi-Fi" -theme "${CONFIG_DIR}/rofi/control.rasi")
+[ -z "$chosen" ] && exit 0
+
+case "$chosen" in
+    "$toggle_opt")
+        if [ "$wifi_state" = "enabled" ]; then
+            nmcli radio wifi off
+            notify-send "LumaDE Wi-Fi" "Wi-Fi desactivado" 2>/dev/null || true
+        else
+            nmcli radio wifi on
+            notify-send "LumaDE Wi-Fi" "Wi-Fi activado" 2>/dev/null || true
+        fi
+        ;;
+    "$rescan_opt")
+        nmcli dev wifi rescan 2>/dev/null || true
+        exec "$0"
+        ;;
+    "$adv_opt")
+        nm-connection-editor &
+        ;;
+    "$back_opt")
+        exec luma-control
+        ;;
+    *)
+        ssid=$(echo "$chosen" | sed -E 's/^(✔ |   )//; s/  \([0-9]+% .*\)$//')
+        if ! nmcli dev wifi connect "$ssid" 2>/dev/null; then
+            pass=$(rofi -dmenu -password -p "Contraseña para $ssid" -theme "${CONFIG_DIR}/rofi/menu.rasi")
+            if [ -n "$pass" ]; then
+                if nmcli dev wifi connect "$ssid" password "$pass" 2>/dev/null; then
+                    notify-send "LumaDE Wi-Fi" "Conectado a $ssid" 2>/dev/null || true
+                else
+                    notify-send "LumaDE Wi-Fi" "No se pudo conectar a $ssid" 2>/dev/null || true
+                fi
+            fi
+        else
+            notify-send "LumaDE Wi-Fi" "Conectado a $ssid" 2>/dev/null || true
+        fi
+        ;;
+esac
