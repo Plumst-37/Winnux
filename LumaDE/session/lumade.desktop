@@ -1,7 +1,0 @@
-[Desktop Entry]
-Name=LumaDE
-Comment=Entorno de escritorio ligero estilo macOS (Openbox + Polybar + Plank)
-Exec=/usr/local/bin/luma-session
-Type=Application
-DesktopNames=LumaDE;Openbox
-Keywords=desktop;lightweight;macos;lumade;
