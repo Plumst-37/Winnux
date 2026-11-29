@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # LumaDE - Lanzador gráfico de doble clic para ejecutables de Windows (.exe/.msi/.bat/.lnk)
-# Sin ventana de terminal: usa splash centrado + selector de versión de Windows + diálogo gráfico ante errores.
+# 100% gráfico (sin ventana de terminal): splash animado, detección de subprocesos y recuperación ante errores.
 
 TARGET="${1:-}"
 RECONFIGURE=0
@@ -9,22 +9,17 @@ if [ "${1:-}" = "--reconfigure" ] || [ "${1:-}" = "-r" ]; then
     TARGET="${2:-}"
 fi
 
-if [ -z "$TARGET" ]; then
-    exit 1
-fi
+[ -n "$TARGET" ] || exit 1
 
 # Convertir URI file:// a ruta local si el gestor de archivos la envía así
 if [[ "$TARGET" == file://* ]]; then
     TARGET="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(urllib.parse.urlparse(sys.argv[1]).path))' "$TARGET" 2>/dev/null || echo "${TARGET#file://}")"
 fi
 
-if [ -e "$TARGET" ]; then
-    TARGET="$(realpath "$TARGET" 2>/dev/null || echo "$TARGET")"
-fi
-
+[ -e "$TARGET" ] && TARGET="$(realpath "$TARGET" 2>/dev/null || echo "$TARGET")"
 [ -e "$TARGET" ] || exit 1
-APP_NAME="$(basename "$TARGET")"
 
+APP_NAME="$(basename "$TARGET")"
 mkdir -p "${HOME}/.cache/lumade" 2>/dev/null || true
 LOG_FILE="${HOME}/.cache/lumade/win-run.log"
 
@@ -53,6 +48,48 @@ for cand in "${HOME}/.local/bin/vessel" "${HOME}/Vessel/vessel.sh" "${HOME}/Docu
     fi
 done
 
+get_saved_winver() {
+    local db="${HOME}/.local/share/lumade/winapps.db"
+    [ -f "$db" ] || { echo "win10"; return; }
+    python3 - "$db" "$TARGET" <<'PY' 2>/dev/null || echo "win10"
+import os, sys
+db_path, target = sys.argv[1], os.path.realpath(sys.argv[2])
+base = os.path.basename(target).lower()
+with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
+    for line in f:
+        parts = line.strip().split("|")
+        if len(parts) >= 4:
+            p = parts[1].strip()
+            if p == target or os.path.basename(p).lower() == base:
+                print(parts[3].strip() or "win10")
+                sys.exit(0)
+print("win10")
+PY
+}
+
+wait_session_children() {
+    local sess_id="$1"
+    while true; do
+        local alive=0
+        for penv in /proc/[0-9]*/environ; do
+            [ -r "$penv" ] || continue
+            if grep -qF "VESSEL_SESSION_ID=${sess_id}" "$penv" 2>/dev/null; then
+                local pid="${penv#/proc/}"
+                pid="${pid%/environ}"
+                [ "$pid" -eq "$$" ] 2>/dev/null && continue
+                local cmd_low
+                cmd_low="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+                if echo "$cmd_low" | grep -qiE '\.exe' && ! echo "$cmd_low" | grep -qiE 'services\.exe|winedevice\.exe|plugplay\.exe|explorer\.exe|rpcss\.exe|conhost\.exe|svchost\.exe|wineboot\.exe'; then
+                    alive=1
+                    break
+                fi
+            fi
+        done
+        [ "$alive" -eq 0 ] && break
+        sleep 1
+    done
+}
+
 if [ -n "$REG_BIN" ]; then
     if [ "$RECONFIGURE" -eq 1 ]; then
         "$REG_BIN" --reconfigure "$TARGET"
@@ -65,10 +102,12 @@ fi
 while true; do
     export VESSEL_SESSION_ID="luma_$$_$(date +%s)"
     SPLASH_STOP="/tmp/.luma_splash_stop_$$"
-    rm -f "$SPLASH_STOP" 2>/dev/null || true
+    OPENED_FLAG="/tmp/.luma_win_opened_$$"
+    rm -f "$SPLASH_STOP" "$OPENED_FLAG" 2>/dev/null || true
+
     SPLASH_PID=""
     if [ -n "$SPLASH_BIN" ] && [ -n "${DISPLAY:-}" ]; then
-        "$SPLASH_BIN" "$APP_NAME" "$SPLASH_STOP" >/dev/null 2>&1 &
+        "$SPLASH_BIN" "$APP_NAME" "$SPLASH_STOP" "$OPENED_FLAG" >/dev/null 2>&1 &
         SPLASH_PID=$!
     fi
 
@@ -79,15 +118,23 @@ while true; do
         "$VESSEL_BIN" run "$TARGET" >>"$LOG_FILE" 2>&1
         RC=$?
     else
-        # Fallback directo con Wine si Vessel no está instalado
-        export WINEPREFIX="${WINEPREFIX:-${HOME}/.wine}"
+        # Fallback multi-distro directo con Wine si Vessel no está instalado
+        export WINEPREFIX="${WINEPREFIX:-${HOME}/.local/share/lumade/wineprefix}"
+        mkdir -p "$WINEPREFIX" 2>/dev/null || true
         export WINEDEBUG="-all"
+        export WINE_LARGE_ADDRESS_AWARE=1
+        export WINEDLLOVERRIDES="winemenubuilder.exe=d;${WINEDLLOVERRIDES:-}"
+        SAVED_WINVER="$(get_saved_winver)"
+        wine reg add "HKEY_CURRENT_USER\\Software\\Wine" /v Version /t REG_SZ /d "$SAVED_WINVER" /f >/dev/null 2>&1 || true
+
         case "${TARGET##*.}" in
             msi|MSI) wine msiexec /i "$TARGET" >>"$LOG_FILE" 2>&1 ;;
             bat|BAT|cmd|CMD) wine cmd /c "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            lnk|LNK) wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1 ;;
             *) wine "$TARGET" >>"$LOG_FILE" 2>&1 ;;
         esac
         RC=$?
+        wait_session_children "$VESSEL_SESSION_ID"
     fi
 
     END_TS=$(date +%s)
@@ -95,19 +142,22 @@ while true; do
 
     touch "$SPLASH_STOP" 2>/dev/null || true
     [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null || true
-    rm -f "$SPLASH_STOP" 2>/dev/null || true
+    WIN_OPENED=0
+    [ -f "$OPENED_FLAG" ] && WIN_OPENED=1
+    rm -f "$SPLASH_STOP" "$OPENED_FLAG" 2>/dev/null || true
 
     ERR_CODE=""
-    if [ "$RC" -ne 0 ]; then
-        ERR_CODE="WIN-ERR-${RC}"
-    elif [ "$DURATION" -lt 6 ]; then
-        ERR_CODE="WIN-QUICK-EXIT"
+    if [ "$WIN_OPENED" -eq 0 ]; then
+        if [ "$RC" -ne 0 ]; then
+            ERR_CODE="WIN-ERR-${RC}"
+        elif [ "$DURATION" -lt 4 ]; then
+            ERR_CODE="WIN-QUICK-EXIT"
+        fi
     fi
 
     if [ -n "$ERR_CODE" ] && [ -n "$REG_BIN" ] && [ -n "${DISPLAY:-}" ]; then
         "$REG_BIN" --reconfigure --error-code "$ERR_CODE" "$TARGET"
-        REG_RC=$?
-        if [ "$REG_RC" -eq 0 ]; then
+        if [ $? -eq 0 ]; then
             continue
         fi
     fi

@@ -6,6 +6,18 @@ import re
 import subprocess
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
+
+
+def pick_font(root):
+    try:
+        available = {f.lower(): f for f in tkfont.families(root)}
+        for candidate in ("inter", "sf pro display", "noto sans", "ubuntu", "cantarell", "dejavu sans"):
+            if candidate in available:
+                return available[candidate]
+    except Exception:
+        pass
+    return "Sans"
 
 
 def find_vessel_dir():
@@ -21,8 +33,10 @@ def find_vessel_dir():
 def get_registered_entry(vessel_dir, target_path):
     target_real = os.path.realpath(target_path)
     target_base = os.path.basename(target_real).lower()
+    candidates = [os.path.expanduser("~/.local/share/lumade/winapps.db")]
     for rel in ("datos/programas.db", "datos/programas_usuario.db", "programas.db", "programas_usuario.db"):
-        db_path = os.path.join(vessel_dir, rel)
+        candidates.append(os.path.join(vessel_dir, rel))
+    for db_path in candidates:
         if not os.path.isfile(db_path):
             continue
         try:
@@ -73,13 +87,19 @@ def analyze_exe(vessel_dir, target_path):
 
 
 def save_to_db(vessel_dir, name, target_path, winver, category):
-    datos_dir = os.path.join(vessel_dir, "datos")
-    os.makedirs(datos_dir, exist_ok=True)
     target_real = os.path.realpath(target_path)
     target_base = os.path.basename(target_real).lower()
     entry = f"{name}|{target_path}|compartido|{winver}|off|{category}\n"
-    for rel in ("datos/programas.db", "datos/programas_usuario.db"):
-        db_path = os.path.join(vessel_dir, rel)
+    db_targets = [os.path.expanduser("~/.local/share/lumade/winapps.db")]
+    if os.path.isdir(vessel_dir):
+        datos_dir = os.path.join(vessel_dir, "datos")
+        os.makedirs(datos_dir, exist_ok=True)
+        db_targets.extend([
+            os.path.join(vessel_dir, "datos/programas.db"),
+            os.path.join(vessel_dir, "datos/programas_usuario.db"),
+        ])
+    for db_path in db_targets:
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
         lines = []
         if os.path.isfile(db_path):
             with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -130,64 +150,69 @@ def main():
     default_cat = existing["category"] if (existing and existing["category"] in ("programa", "juego")) else info["category"]
 
     root = tk.Tk()
-    root.title("Vessel — Cambiar Versión de Windows" if reconfigure else "Vessel — Registrar Aplicación Windows")
+    root.title("LumaDE — Cambiar Versión de Windows" if reconfigure else "LumaDE — Compatibilidad Windows")
     root.resizable(False, False)
     root.attributes("-topmost", True)
+    try:
+        root.attributes("-alpha", 0.97)
+    except Exception:
+        pass
 
-    w, h = 460, (385 if error_code else 340)
+    font_family = pick_font(root)
+    w, h = 470, (400 if error_code else 355)
     sw = root.winfo_screenwidth()
     sh = root.winfo_screenheight()
     root.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
 
-    bg = "#16161e"
-    card = "#1f2335"
-    fg = "#c0caf5"
-    sub = "#7aa2f7"
-    green = "#9ece6a"
-    root.configure(bg=bg)
+    bg = "#151024"
+    card = "#1E1733"
+    fg = "#F5F3FF"
+    sub = "#C084FC"
+    accent = "#8B5CF6"
+    root.configure(bg=bg, highlightbackground=accent, highlightthickness=1)
 
-    header_txt = "Cambiar Versión de Windows / Compatibilidad" if reconfigure else "Nuevo Ejecutable Windows Detectado"
-    tk.Label(root, text=header_txt, font=("Sans", 12, "bold"), fg=sub, bg=bg).pack(pady=(14, 2))
-    det_txt = f"Detectado: {'Juego 3D' if info['category'] == 'juego' else 'Programa'} ({info['bits']}-bit | {info['api'].upper()})"
-    tk.Label(root, text=det_txt, font=("Sans", 9), fg="#9aa5ce", bg=bg).pack(pady=(0, 8))
+    header_txt = "Cambiar Versión de Windows" if reconfigure else "Ejecutable Windows Detectado"
+    tk.Label(root, text=header_txt, font=(font_family, 13, "bold"), fg=fg, bg=bg).pack(pady=(16, 2))
+    det_txt = f"Detectado: {'Juego 3D' if info['category'] == 'juego' else 'Programa'} ({info['bits']}-bit · {info['api'].upper()})"
+    tk.Label(root, text=det_txt, font=(font_family, 9), fg="#A79AC8", bg=bg).pack(pady=(0, 10))
 
     if error_code:
-        err_box = tk.Frame(root, bg="#3b1d26", padx=10, pady=6)
-        err_box.pack(fill="x", padx=18, pady=(0, 8))
+        err_box = tk.Frame(root, bg="#36182C", padx=12, pady=8, highlightbackground="#F43F5E", highlightthickness=1)
+        err_box.pack(fill="x", padx=20, pady=(0, 10))
         tk.Label(
             err_box,
-            text=f"Error previo ({error_code}): prueba otra versión de Windows o modo.",
-            font=("Sans", 9, "bold"), fg="#f7768e", bg="#3b1d26", wraplength=410, justify="left"
+            text=f"No se pudo abrir correctamente ({error_code}). Prueba otra versión de Windows o modo.",
+            font=(font_family, 9, "bold"), fg="#FDA4AF", bg="#36182C", wraplength=410, justify="left"
         ).pack(anchor="w")
 
-    frm = tk.Frame(root, bg=card, padx=14, pady=12)
-    frm.pack(fill="x", padx=18)
+    frm = tk.Frame(root, bg=card, padx=16, pady=14, highlightbackground="#342857", highlightthickness=1)
+    frm.pack(fill="x", padx=20)
 
-    tk.Label(frm, text="Nombre en Vessel:", font=("Sans", 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
+    tk.Label(frm, text="Nombre de la aplicación:", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
     name_var = tk.StringVar(value=clean_name)
-    name_entry = tk.Entry(frm, textvariable=name_var, font=("Sans", 10), bg="#292e42", fg=fg, insertbackground=fg, relief="flat")
-    name_entry.pack(fill="x", pady=(3, 10), ipady=4)
+    name_entry = tk.Entry(frm, textvariable=name_var, font=(font_family, 10), bg="#282042", fg=fg, insertbackground=fg, relief="flat", bd=0)
+    name_entry.pack(fill="x", pady=(4, 12), ipady=6, ipadx=6)
 
-    tk.Label(frm, text="¿Con qué versión de Windows quieres iniciar?", font=("Sans", 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
+    tk.Label(frm, text="¿Con qué versión de Windows quieres iniciar?", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
     winver_var = tk.StringVar(value=default_winver if default_winver in ("win10", "win7", "winxp") else "win10")
     wv_frame = tk.Frame(frm, bg=card)
-    wv_frame.pack(fill="x", pady=(4, 10))
+    wv_frame.pack(fill="x", pady=(5, 12))
     for label, val in (("Windows 10", "win10"), ("Windows 7", "win7"), ("Windows XP", "winxp")):
         tk.Radiobutton(
             wv_frame, text=label, variable=winver_var, value=val,
-            bg=card, fg=fg, selectcolor="#292e42", activebackground=card, activeforeground=sub,
-            font=("Sans", 9)
+            bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+            font=(font_family, 9)
         ).pack(side="left", padx=(0, 14))
 
-    tk.Label(frm, text="Modo de compatibilidad:", font=("Sans", 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
+    tk.Label(frm, text="Modo de compatibilidad:", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
     cat_var = tk.StringVar(value=default_cat if default_cat in ("programa", "juego") else "programa")
     cat_frame = tk.Frame(frm, bg=card)
-    cat_frame.pack(fill="x", pady=(4, 2))
-    for label, val in (("Programa (Escritorio GDI)", "programa"), ("Juego 3D (DXVK/Vulkan)", "juego")):
+    cat_frame.pack(fill="x", pady=(5, 2))
+    for label, val in (("Programa (Escritorio)", "programa"), ("Juego 3D (Vulkan / DXVK)", "juego")):
         tk.Radiobutton(
             cat_frame, text=label, variable=cat_var, value=val,
-            bg=card, fg=fg, selectcolor="#292e42", activebackground=card, activeforeground=sub,
-            font=("Sans", 9)
+            bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+            font=(font_family, 9)
         ).pack(side="left", padx=(0, 12))
 
     result = {"ok": False}
@@ -202,14 +227,16 @@ def main():
         root.destroy()
 
     btn_frame = tk.Frame(root, bg=bg)
-    btn_frame.pack(pady=14)
+    btn_frame.pack(pady=16)
     tk.Button(
         btn_frame, text="Guardar e Iniciar", command=on_accept,
-        bg=green, fg="#16161e", font=("Sans", 10, "bold"), relief="flat", padx=14, pady=5
+        bg=accent, fg="#FFFFFF", activebackground="#A855F7", activeforeground="#FFFFFF",
+        font=(font_family, 10, "bold"), relief="flat", padx=18, pady=6, cursor="hand2"
     ).pack(side="left", padx=6)
     tk.Button(
         btn_frame, text="Cancelar", command=on_cancel,
-        bg="#292e42", fg=fg, font=("Sans", 10), relief="flat", padx=14, pady=5
+        bg="#261E3D", fg="#D8CCF0", activebackground="#332852", activeforeground="#FFFFFF",
+        font=(font_family, 10), relief="flat", padx=16, pady=6, cursor="hand2"
     ).pack(side="left", padx=6)
 
     root.bind("<Return>", on_accept)
