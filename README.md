@@ -1,41 +1,100 @@
-# LumaDE — Entorno de escritorio Linux ligero estilo macOS
+<div align="center">
 
-**LumaDE** es un entorno de escritorio modular, elegante y de muy bajo consumo diseñado para funcionar fluido en cualquier distribución GNU/Linux, tanto en PCs modernas como en equipos de bajos recursos.
+# ✨ LumaDE — Entorno de Escritorio Linux Moderno y Ultraligero
+### *Diseño estilo macOS (Openbox + Picom + Polybar + Plank + Nemo) con soporte gráfico nativo para aplicaciones Windows*
 
-## Componentes principales
-- **Gestor de ventanas:** Openbox (con botones semáforo estilo macOS a la izquierda)
-- **Barra superior:** Polybar (menú, escritorios, ventana activa, reloj, Wi-Fi, Bluetooth, audio, batería)
-- **Dock inferior:** Plank con tema cristal (`Luma-Glass`), zoom y ocultamiento inteligente
-- **Spotlight y Launchpad:** Rofi (`luma-spotlight`, `luma-launchpad`) y Centro de Control (`luma-control`)
-- **Compositor:** Picom (esquinas redondeadas y sombras suaves, con fallback automático a `xrender` o modo ultra-ligero)
-- **Notificaciones:** Dunst
-- **Gestor de archivos:** Nemo + iconos Papirus
-- **Compatibilidad Windows gráfica:** Abre archivos `.exe`, `.msi`, `.bat` y `.lnk` con doble clic de forma gráfica (selector de versión de Windows, splash centrado y diálogo gráfico ante errores, sin ventana de terminal)
-- **Pantalla de inicio y arranque:** Temas integrados para SDDM (`Luma-Login`) y GRUB (`Luma-GRUB`)
+[![Multi-Distro](https://img.shields.io/badge/Linux-Debian%20%7C%20Ubuntu%20%7C%20Arch%20%7C%20Fedora%20%7C%20openSUSE-8b5cf6?style=for-the-badge&logo=linux)](https://github.com/Plumst-37/Vessel)
+[![Desktop](https://img.shields.io/badge/Desktop-Openbox%20%2B%20Polybar%20%2B%20Plank-a855f7?style=for-the-badge)](https://github.com/Plumst-37/Vessel)
+[![Windows Apps](https://img.shields.io/badge/Windows%20Apps-Doble%20Clic%20Gráfico-06b6d4?style=for-the-badge&logo=windows)](https://github.com/Plumst-37/Vessel)
+[![License](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
 
-## Distribuciones compatibles
-El instalador `install.sh` detecta automáticamente tu sistema e instala las dependencias necesarias sin errores de compatibilidad:
-- **Debian / Ubuntu / Linux Mint / Pop!_OS / Zorin OS** (`apt-get`)
-- **Arch Linux / Manjaro / EndeavourOS / CachyOS** (`pacman`)
-- **Fedora / Nobara / Ultramarine** (`dnf`)
-- **openSUSE Tumbleweed / Leap** (`zypper`)
+<br/>
 
-## Instalación rápida
+**LumaDE** es un entorno de escritorio Linux completo, rápido y de muy bajo consumo, diseñado para que cualquier usuario pueda trabajar, navegar y ejecutar programas de Windows sin complicaciones ni configuraciones manuales.
+
+</div>
+
+---
+
+## 📸 Capturas Reales del Escritorio
+
+### Escritorio Principal (Polybar + Dock Plank Cristal)
+![Escritorio LumaDE](assets/screenshots/desktop-dark.png)
+
+### Launchpad y Spotlight
+<table>
+  <tr>
+    <td align="center"><b>Launchpad (Super / Dock)</b></td>
+    <td align="center"><b>Spotlight (Super + Espacio)</b></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/launchpad.png" alt="Launchpad LumaDE" width="100%"/></td>
+    <td><img src="assets/screenshots/spotlight.png" alt="Spotlight LumaDE" width="100%"/></td>
+  </tr>
+</table>
+
+### Centro de Acción y Notificaciones
+![Centro de Acción LumaDE](assets/screenshots/control-center.png)
+
+---
+
+## ⚡ Instalación en 1 Línea (Cualquier Linux)
+
+Abre tu terminal, pega este comando y presiona **Enter**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Plumst-37/Vessel/main/install.sh | bash
+```
+
+Al terminar, **cierra sesión** y elige **`LumaDE`** en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`).
+
+<details>
+<summary><b>📦 Instalación manual con Git</b></summary>
+
 ```bash
 git clone https://github.com/Plumst-37/Vessel.git LumaDE
 cd LumaDE
 chmod +x install.sh
 ./install.sh
 ```
-Luego cierra sesión y selecciona **LumaDE** en tu pantalla de inicio de sesión (`SDDM` / `LightDM` / `GDM`).
+</details>
 
-## Atajos de teclado principales
+---
+
+## 🐧 Distribuciones Compatibles
+
+El instalador detecta automáticamente tu distribución e instala todos los paquetes gráficos, fuentes, audio y librerías de compatibilidad:
+
+| Familia Linux | Gestor | Estado |
+| :--- | :---: | :--- |
+| **Debian / Ubuntu / Linux Mint / Pop!_OS / Zorin OS** | `apt-get` | ✅ Soporte completo (`i386` + `amd64`) |
+| **Arch Linux / Manjaro / EndeavourOS / CachyOS** | `pacman` | ✅ Soporte completo (`polkit`, `faudio`, `vulkan`) |
+| **Fedora / Nobara / Ultramarine** | `dnf` | ✅ Soporte completo (`grub2`, `polkit`, `wine`) |
+| **openSUSE Tumbleweed / Leap** | `zypper` | ✅ Soporte completo |
+
+---
+
+## 🧩 Qué Incluye LumaDE
+
+- **Gestor de ventanas (`Openbox`):** Botones semáforo estilo macOS a la izquierda, temas `Luma-Dark` y `Luma-Light`, acoplamiento rápido de ventanas y escritorios virtuales.
+- **Barra superior (`Polybar`):** Menú de aplicaciones, indicadores de escritorio, ventana activa, batería, Wi-Fi, Bluetooth, búsqueda Spotlight, reloj y menú de apagado.
+- **Dock inferior (`Plank`):** Tema cristal `Luma-Glass` con zoom suave, ocultamiento inteligente y accesos directos configurados automáticamente según tu navegador instalado.
+- **Centro de Acción (`luma-control`):** Control rápido de Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, volumen, brillo, cambio de tema Oscuro/Claro, activación/desactivación de efectos y panel de notificaciones (`Dunst`).
+- **Compositor inteligente (`Picom`):** Transparencias, sombras y esquinas redondeadas con respaldo automático (`glx` → `xrender`) y **Modo Ultra-Ligero** para equipos con pocos recursos.
+- **Gestor de archivos (`Nemo`) + Iconos (`Papirus`):** Interfaz limpia preconfigurada.
+- **Programas Windows con Doble Clic (100% Gráfico):** Al hacer doble clic en `.exe`, `.msi`, `.bat` o `.lnk`, abre el selector gráfico de versión de Windows (`Windows 10` / `Windows 7` / `Windows XP`), muestra un splash centrado y, si ocurre algún error, ofrece cambiar de versión de Windows gráficamente sin mostrar consolas.
+- **Pantalla de Inicio y Arranque:** Temas integrados para **SDDM (`Luma-Login`)** y **GRUB (`Luma-GRUB`)**.
+
+---
+
+## ⌨️ Atajos de Teclado
+
 | Atajo | Acción |
 | :--- | :--- |
+| `Super` (toque) | Abrir **Launchpad** (todas las aplicaciones) |
 | `Super + Espacio` o `Alt + Espacio` | Abrir **Spotlight** (buscar apps, ventanas o comandos) |
-| `Super` (toque) | Abrir **Launchpad** |
 | `Super + Enter` | Abrir Terminal |
-| `Super + E` | Abrir Archivos (Nemo) |
+| `Super + E` | Abrir Archivos (**Nemo**) |
 | `Super + Q` o `Alt + F4` | Cerrar ventana |
 | `Super + M` | Maximizar / restaurar ventana |
 | `Super + H` | Minimizar ventana |
@@ -46,5 +105,23 @@ Luego cierra sesión y selecciona **LumaDE** en tu pantalla de inicio de sesión
 | `Super + L` | Bloquear pantalla |
 | `Super + Esc` | Menú de apagado / cerrar sesión |
 
-## Cambiar tema o activar Modo Ultra-Ligero
-Haz clic en el icono de paleta en la barra superior o ejecuta `luma-theme` desde Spotlight para alternar entre **Modo Oscuro**, **Modo Claro** o **desactivar efectos visuales**.
+---
+
+## 📂 Estructura del Proyecto
+
+```text
+├── install.sh          # Instalador universal multi-distro (local o vía curl)
+├── uninstall.sh        # Desinstalador limpio
+├── bin/                # Herramientas gráficas (Spotlight, Launchpad, Control, Audio, Wi-Fi, BT, Windows)
+├── config/             # Configuraciones de Openbox, Polybar, Picom, Rofi y Dunst
+├── session/            # Sesión X11 (luma-session y lumade.desktop)
+├── themes/             # Temas Luma-Dark, Luma-Light, Plank Luma-Glass, SDDM y GRUB
+├── wallpapers/         # Fondos de pantalla y generador PNG integrado
+└── assets/screenshots/ # Capturas reales del entorno
+```
+
+## 🗑️ Desinstalación
+
+```bash
+./uninstall.sh
+```

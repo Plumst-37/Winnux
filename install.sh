@@ -1,12 +1,61 @@
 #!/usr/bin/env bash
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_URL="https://github.com/Plumst-37/Vessel.git"
+TAR_URL="https://github.com/Plumst-37/Vessel/archive/refs/heads/main.tar.gz"
+
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+else
+    SCRIPT_DIR=""
+fi
+
+# Soporte de instalación en 1 línea (curl -fsSL ... | bash)
+if [ -z "$SCRIPT_DIR" ] || [ ! -d "${SCRIPT_DIR}/config" ] || [ ! -d "${SCRIPT_DIR}/bin" ]; then
+    SRC_DIR="${HOME}/.local/share/lumade-src"
+    echo -e "\033[1;35m╔══════════════════════════════════════════════════════════╗\033[0m"
+    echo -e "\033[1;35m║\033[0m   \033[1;37m✨ LumaDE — Instalador Universal Multi-Distro ✨\033[0m      \033[1;35m║\033[0m"
+    echo -e "\033[1;35m╚══════════════════════════════════════════════════════════╝\033[0m"
+    echo "[+] Descargando LumaDE en ${SRC_DIR}..."
+
+    if ! command -v git >/dev/null 2>&1 && ! command -v curl >/dev/null 2>&1; then
+        if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y git curl
+        elif command -v pacman >/dev/null 2>&1; then
+            sudo pacman -Sy --noconfirm --needed git curl
+        elif command -v dnf >/dev/null 2>&1; then
+            sudo dnf install -y git curl
+        elif command -v zypper >/dev/null 2>&1; then
+            sudo zypper --non-interactive install git curl
+        fi
+    fi
+
+    rm -rf "$SRC_DIR"
+    mkdir -p "$(dirname "$SRC_DIR")"
+    if command -v git >/dev/null 2>&1; then
+        git clone --depth 1 "$REPO_URL" "$SRC_DIR"
+    elif command -v curl >/dev/null 2>&1; then
+        mkdir -p "$SRC_DIR"
+        curl -fsSL "$TAR_URL" | tar -xz -C "$SRC_DIR" --strip-components=1
+    elif command -v wget >/dev/null 2>&1; then
+        mkdir -p "$SRC_DIR"
+        wget -qO- "$TAR_URL" | tar -xz -C "$SRC_DIR" --strip-components=1
+    else
+        echo "[✗] Error: se requiere git, curl o wget para descargar LumaDE."
+        exit 1
+    fi
+
+    chmod +x "${SRC_DIR}/install.sh"
+    exec bash "${SRC_DIR}/install.sh" "$@"
+fi
+
 CONFIG_DEST="${HOME}/.config/lumade"
 THEME_DEST="${HOME}/.themes"
 BIN_DEST="${HOME}/.local/bin"
 
-echo "=== Instalador Multi-Distro de LumaDE ==="
+echo -e "\033[1;35m╔══════════════════════════════════════════════════════════╗\033[0m"
+echo -e "\033[1;35m║\033[0m        \033[1;37m✨ Instalador Multi-Distro de LumaDE ✨\033[0m          \033[1;35m║\033[0m"
+echo -e "\033[1;35m╚══════════════════════════════════════════════════════════╝\033[0m"
 
 # 1. Instalar dependencias según la distribución Linux
 install_lumade_packages() {
