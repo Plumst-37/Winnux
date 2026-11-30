@@ -156,7 +156,25 @@
     <keybind key="W-S-s">
       <action name="Execute"><command>luma-screenshot area</command></action>
     </keybind>
-    <!-- Gestión de ventanas -->
+    <!-- Gestión de ventanas y atajos estilo Windows -->
+    <keybind key="W-d">
+      <action name="ToggleShowDesktop"/>
+    </keybind>
+    <keybind key="W-r">
+      <action name="Execute"><command>luma-spotlight</command></action>
+    </keybind>
+    <keybind key="W-i">
+      <action name="Execute"><command>luma-control</command></action>
+    </keybind>
+    <keybind key="C-S-Escape">
+      <action name="Execute"><command>xfce4-taskmanager</command></action>
+    </keybind>
+    <keybind key="W-C-Left">
+      <action name="GoToDesktop"><to>left</to><wrap>no</wrap></action>
+    </keybind>
+    <keybind key="W-C-Right">
+      <action name="GoToDesktop"><to>right</to><wrap>no</wrap></action>
+    </keybind>
     <keybind key="W-q">
       <action name="Close"/>
     </keybind>

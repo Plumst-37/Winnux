@@ -243,7 +243,10 @@ if command -v gsettings >/dev/null 2>&1; then
     gsettings set org.nemo.preferences start-with-sidebar true 2>/dev/null || true
     gsettings set org.nemo.preferences show-location-entry false 2>/dev/null || true
     gsettings set org.nemo.preferences default-folder-viewer 'icon-view' 2>/dev/null || true
-    gsettings set org.nemo.desktop show-desktop-icons false 2>/dev/null || true
+    gsettings set org.nemo.desktop show-desktop-icons true 2>/dev/null || true
+    gsettings set org.nemo.desktop home-icon-visible false 2>/dev/null || true
+    gsettings set org.nemo.desktop computer-icon-visible false 2>/dev/null || true
+    gsettings set org.nemo.desktop trash-icon-visible true 2>/dev/null || true
 fi
 
 # Configurar Plank (Dock estilo macOS) y accesos rápidos fijados

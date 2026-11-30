@@ -77,10 +77,18 @@ if command -v luma-control >/dev/null 2>&1; then
     luma-control --daemon &
 fi
 
-# Fondo de pantalla
+# Fondo de pantalla e iconos del escritorio (Nemo Desktop)
 WALLPAPER="${CONFIG_DIR}/wallpapers/luma-${THEME}.png"
-if [ -f "$WALLPAPER" ] && command -v feh >/dev/null 2>&1; then
-    feh --bg-fill "$WALLPAPER" &
+if [ -f "$WALLPAPER" ]; then
+    command -v feh >/dev/null 2>&1 && feh --bg-fill "$WALLPAPER" &
+    if command -v gsettings >/dev/null 2>&1; then
+        gsettings set org.cinnamon.desktop.background picture-uri "file://${WALLPAPER}" 2>/dev/null || true
+        gsettings set org.cinnamon.desktop.background picture-options 'zoom' 2>/dev/null || true
+        gsettings set org.nemo.desktop show-desktop-icons true 2>/dev/null || true
+    fi
+fi
+if command -v nemo-desktop >/dev/null 2>&1; then
+    nemo-desktop --no-default-window >/dev/null 2>&1 &
 fi
 
 # Tecla Windows (Super_L) al tocarla sola abre/cierra Launchpad para ver todas las apps
