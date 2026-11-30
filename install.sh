@@ -85,6 +85,7 @@ install_lumade_packages() {
         )
         local opt_pkgs=(
             plank lxpolkit i3lock fonts-font-awesome fonts-inter fonts-dejavu redshift xcape
+            icoutils gamemode wine wine32 wine64 winetricks dxvk libfaudio0 vulkan-tools mesa-vulkan-drivers
         )
         local missing=()
         for pkg in "${core_pkgs[@]}"; do
@@ -113,6 +114,7 @@ install_lumade_packages() {
         )
         local opt_pkgs=(
             plank lxsession polkit-gnome i3lock inter-font redshift xcape
+            icoutils gamemode lib32-gamemode wine winetricks faudio lib32-faudio vulkan-icd-loader lib32-vulkan-icd-loader
         )
         sudo pacman -Sy --noconfirm --needed "${core_pkgs[@]}"
         for pkg in "${opt_pkgs[@]}"; do
@@ -131,6 +133,7 @@ install_lumade_packages() {
         )
         local opt_pkgs=(
             plank lxpolkit polkit-gnome i3lock rsms-inter-fonts redshift xcape
+            icoutils gamemode wine winetricks vulkan-loader vulkan-tools
         )
         sudo dnf install -y "${core_pkgs[@]}"
         for pkg in "${opt_pkgs[@]}"; do
@@ -148,7 +151,7 @@ install_lumade_packages() {
         )
         local opt_pkgs=(
             plank lxpolkit polkit-gnome i3lock inter-fonts redshift
-            wine winetricks vulkan-tools
+            icoutils gamemode wine winetricks vulkan-tools python3-gobject python3-cairo gtk3 libqt6-qtdeclarative
         )
         sudo zypper --non-interactive install --no-recommends "${core_pkgs[@]}" || true
         for pkg in "${opt_pkgs[@]}"; do
