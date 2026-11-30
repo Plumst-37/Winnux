@@ -1,72 +1,79 @@
-/* Winnux XFCE 4 Panel - Modern Dark Taskbar */
+/* Winnux XFCE 4 Panel - Clean Premium Obsidian Glass */
 .xfce4-panel {
-    background-color: rgba(15, 16, 22, 0.94);
+    background-color: rgba(10, 12, 18, 0.90);
     color: #F4F4F5;
-    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
     font-family: "Inter", sans-serif;
 }
 
 .xfce4-panel button {
-    border-radius: 8px;
+    border-radius: 9px;
     margin: 5px 2px;
-    padding: 0 6px;
+    padding: 0 7px;
     border: 1px solid transparent;
     background-color: transparent;
     color: #E4E4E7;
-    transition: background-color 150ms ease, border-color 150ms ease;
+    transition: background-color 160ms ease, border-color 160ms ease;
 }
 
 .xfce4-panel button:hover {
-    background-color: rgba(255, 255, 255, 0.10);
-    border-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.06);
 }
 
 .xfce4-panel button:checked,
 .xfce4-panel button:active {
-    background-color: rgba(59, 130, 246, 0.18);
-    border-color: rgba(96, 165, 250, 0.28);
+    background-color: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.22);
     color: #FFFFFF;
 }
 
-/* Tasklist window buttons */
+/* Tasklist window buttons - clean minimal pills */
 .xfce4-panel .tasklist button {
     margin: 5px 3px;
     padding: 0 12px;
-    border-radius: 8px;
-    background-color: rgba(255, 255, 255, 0.04);
+    border-radius: 9px;
+    background-color: transparent;
+    border: 1px solid transparent;
     border-bottom: 2px solid transparent;
-    color: #D4D4D8;
+    color: #A1A1AA;
 }
 
 .xfce4-panel .tasklist button label {
-    color: #D4D4D8;
+    color: #CBD5E1;
 }
 
 .xfce4-panel .tasklist button:hover {
-    background-color: rgba(255, 255, 255, 0.09);
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #F8FAFC;
+}
+
+.xfce4-panel .tasklist button:hover label {
+    color: #F8FAFC;
 }
 
 .xfce4-panel .tasklist button:checked {
-    background-color: rgba(255, 255, 255, 0.12);
-    border-color: transparent;
-    border-bottom: 2px solid #60A5FA;
+    background-color: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.05);
+    border-bottom: 2px solid #38BDF8;
     color: #FFFFFF;
 }
 
 .xfce4-panel .tasklist button:checked label {
     color: #FFFFFF;
+    font-weight: 500;
 }
 
-/* Start (Whisker Menu) button */
+/* Winnux Start button */
 .xfce4-panel #whiskermenu-button {
-    margin: 5px 6px 5px 8px;
-    padding: 0 10px;
-    border-radius: 8px;
+    margin: 5px 8px 5px 10px;
+    padding: 0 9px;
+    border-radius: 10px;
 }
 
 .xfce4-panel #whiskermenu-button:hover,
 .xfce4-panel #whiskermenu-button:checked {
-    background-color: rgba(59, 130, 246, 0.20);
+    background-color: rgba(56, 189, 248, 0.14);
 }
 
 /* Compact System Tray & Status Icons */
@@ -79,45 +86,45 @@
 }
 
 .xfce4-panel #genmon-4 {
-    padding: 0 6px;
+    padding: 0 8px;
 }
 
 /* Clock (Time + Date) */
 .xfce4-panel #clock-button {
-    margin: 2px 2px;
+    margin: 2px 4px;
     padding: 0 8px;
 }
 
-/* Winnux OS corner badge launcher */
+/* Winnux Control Center button (far right corner) */
 .xfce4-panel #launcher-11 button {
-    margin: 5px 8px 5px 4px;
-    padding: 0 8px;
+    margin: 5px 10px 5px 2px;
+    padding: 0 7px;
     border-radius: 9px;
-    background-color: rgba(56, 189, 248, 0.08);
-    border: 1px solid rgba(56, 189, 248, 0.22);
+    background-color: transparent;
+    border: 1px solid transparent;
 }
 
 .xfce4-panel #launcher-11 button:hover {
-    background-color: rgba(56, 189, 248, 0.20);
-    border-color: rgba(96, 165, 250, 0.45);
+    background-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.08);
 }
 
 /* Whisker Menu popup window */
 window#whiskermenu-window {
-    background-color: rgba(18, 19, 26, 0.96);
+    background-color: rgba(13, 16, 24, 0.96);
     color: #F4F4F5;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 14px;
 }
 
 window#whiskermenu-window entry {
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.07);
     color: #FFFFFF;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 8px;
-    padding: 6px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 9px;
+    padding: 7px 12px;
 }
 
 window#whiskermenu-window entry:focus {
-    border-color: #60A5FA;
+    border-color: #38BDF8;
 }
