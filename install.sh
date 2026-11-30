@@ -275,6 +275,17 @@ Type=Application
 Categories=Settings;
 EOF
 
+cat > "${APP_DIR}/luma-settings.desktop" <<EOF
+[Desktop Entry]
+Name=Configuración
+Comment=Configuración completa del sistema LumaDE × Winnux
+Exec=luma-settings
+Icon=preferences-system
+Terminal=false
+Type=Application
+Categories=Settings;System;
+EOF
+
 cat > "${APP_DIR}/luma-displays.desktop" <<EOF
 [Desktop Entry]
 Name=Pantallas y Monitores

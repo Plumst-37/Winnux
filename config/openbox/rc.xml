@@ -164,7 +164,7 @@
       <action name="Execute"><command>luma-spotlight</command></action>
     </keybind>
     <keybind key="W-i">
-      <action name="Execute"><command>luma-control</command></action>
+      <action name="Execute"><command>luma-settings</command></action>
     </keybind>
     <keybind key="C-S-Escape">
       <action name="Execute"><command>xfce4-taskmanager</command></action>

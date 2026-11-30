@@ -1,0 +1,717 @@
+#!/usr/bin/env python3
+"""LumaDE × Winnux — Aplicación nativa de Configuración del Sistema (GTK3 ultraligera)."""
+
+import os
+import re
+import shutil
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+CONFIG_DIR = os.path.expanduser("~/.config/lumade")
+STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
+POLYBAR_CONF = os.path.join(CONFIG_DIR, "polybar", "config.ini")
+
+
+def run_cmd(cmd):
+    try:
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=3).strip()
+    except Exception:
+        return ""
+
+
+def run_bg(cmd):
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def read_state():
+    data = {"THEME": "dark", "EFFECTS": "auto", "POWER": "balanced"}
+    if os.path.isfile(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if "=" in line:
+                    k, v = line.strip().split("=", 1)
+                    data[k.strip()] = v.strip().strip('"').strip("'")
+    return data
+
+
+def write_state_key(key, value):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    data = read_state()
+    data[key] = value
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        for k, v in data.items():
+            f.write(f'{k}="{v}"\n')
+
+
+def get_system_info():
+    cpu = "Desconocido"
+    if os.path.isfile("/proc/cpuinfo"):
+        with open("/proc/cpuinfo", "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+    ram_total_mb, ram_avail_mb = 0, 0
+    if os.path.isfile("/proc/meminfo"):
+        with open("/proc/meminfo", "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("MemTotal:"):
+                    ram_total_mb = int(line.split()[1]) // 1024
+                elif line.startswith("MemAvailable:"):
+                    ram_avail_mb = int(line.split()[1]) // 1024
+    distro = "GNU/Linux"
+    if os.path.isfile("/etc/os-release"):
+        with open("/etc/os-release", "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.startswith("PRETTY_NAME="):
+                    distro = line.split("=", 1)[1].strip().strip('"')
+                    break
+    gpu = "Integrada / Estándar"
+    lspci_out = run_cmd(["lspci"])
+    if lspci_out:
+        gpus = [
+            ln.split(": ", 1)[1]
+            for ln in lspci_out.splitlines()
+            if any(k in ln for k in ("VGA compatible controller", "3D controller", "Display controller"))
+        ]
+        if gpus:
+            gpu = " + ".join(g[:42] for g in gpus[:2])
+    kernel = run_cmd(["uname", "-r"]) or "Linux"
+    return {
+        "cpu": cpu,
+        "ram": f"{ram_total_mb - ram_avail_mb} MB / {ram_total_mb} MB",
+        "distro": distro,
+        "gpu": gpu,
+        "kernel": kernel,
+    }
+
+
+CSS = b"""
+window {
+    background-color: #161618;
+    color: #F4F4F5;
+    font-family: "Inter", "Noto Sans", sans-serif;
+}
+.sidebar {
+    background-color: #111113;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+.brand-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #FAFAFA;
+}
+.brand-sub {
+    font-size: 11px;
+    color: #8E8E98;
+}
+list.nav-list {
+    background-color: transparent;
+}
+list.nav-list row {
+    border-radius: 9px;
+    margin: 2px 10px;
+    padding: 8px 10px;
+    color: #C4C4CC;
+    font-size: 13px;
+    font-weight: 500;
+}
+list.nav-list row:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+}
+list.nav-list row:selected {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #FFFFFF;
+    font-weight: 600;
+}
+.page-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #FAFAFA;
+}
+.page-desc {
+    font-size: 12px;
+    color: #9A9AA4;
+}
+.card {
+    background-color: #1E1E22;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+.row-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #F4F4F5;
+}
+.row-sub {
+    font-size: 11.5px;
+    color: #9A9AA4;
+}
+.info-val {
+    font-size: 12.5px;
+    color: #E4E4E7;
+    font-weight: 500;
+}
+button.pill-btn {
+    background-color: #27272C;
+    color: #F4F4F5;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+button.pill-btn:hover {
+    background-color: #323238;
+}
+button.accent-btn {
+    background-color: #F4F4F5;
+    color: #111113;
+    border: none;
+    border-radius: 8px;
+    padding: 7px 16px;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+button.accent-btn:hover {
+    background-color: #FFFFFF;
+}
+switch {
+    background-color: #2E2E35;
+    border-radius: 14px;
+    min-width: 44px;
+    min-height: 22px;
+}
+switch:checked {
+    background-color: #34D399;
+}
+switch slider {
+    background-color: #FFFFFF;
+    border-radius: 50%;
+    min-width: 18px;
+    min-height: 18px;
+    margin: 2px;
+}
+scale trough {
+    background-color: #2C2C32;
+    border-radius: 6px;
+    min-height: 6px;
+}
+scale highlight {
+    background-color: #F4F4F5;
+    border-radius: 6px;
+}
+scale slider {
+    background-color: #FFFFFF;
+    border-radius: 50%;
+    min-width: 14px;
+    min-height: 14px;
+}
+"""
+
+
+class LumaSettingsApp(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Configuración — LumaDE × Winnux")
+        self.set_default_size(840, 560)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_icon_name("preferences-system")
+
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        root_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.add(root_box)
+
+        # Barra lateral izquierda
+        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        sidebar.set_size_request(220, -1)
+        sidebar.get_style_context().add_class("sidebar")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        header.set_margin_top(18)
+        header.set_margin_bottom(12)
+        header.set_margin_start(16)
+        header.set_margin_end(12)
+        lbl_b = Gtk.Label(label="Configuración", xalign=0)
+        lbl_b.get_style_context().add_class("brand-title")
+        lbl_s = Gtk.Label(label="LumaDE × Winnux", xalign=0)
+        lbl_s.get_style_context().add_class("brand-sub")
+        header.pack_start(lbl_b, False, False, 0)
+        header.pack_start(lbl_s, False, False, 0)
+        sidebar.pack_start(header, False, False, 0)
+
+        self.nav_list = Gtk.ListBox()
+        self.nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.nav_list.get_style_context().add_class("nav-list")
+        sidebar.pack_start(self.nav_list, True, True, 0)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_transition_duration(140)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(self.stack)
+
+        root_box.pack_start(sidebar, False, False, 0)
+        root_box.pack_start(scroll, True, True, 0)
+
+        pages = [
+            ("general", "Sistema y Energía", "preferences-system-symbolic", self.build_general_page),
+            ("appearance", "Apariencia y Barra", "preferences-desktop-theme-symbolic", self.build_appearance_page),
+            ("display", "Pantallas y Sonido", "video-display-symbolic", self.build_display_audio_page),
+            ("network", "Wi-Fi y Bluetooth", "network-wireless-symbolic", self.build_network_page),
+            ("input", "Teclado y Touchpad", "input-keyboard-symbolic", self.build_input_page),
+            ("windows", "Apps Windows (Winnux)", "application-x-executable-symbolic", self.build_windows_page),
+        ]
+
+        self.page_ids = []
+        for pid, title, icon_name, builder in pages:
+            self.page_ids.append(pid)
+            row = Gtk.ListBoxRow()
+            rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            ico = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+            lbl = Gtk.Label(label=title, xalign=0)
+            rbox.pack_start(ico, False, False, 0)
+            rbox.pack_start(lbl, True, True, 0)
+            row.add(rbox)
+            self.nav_list.add(row)
+            self.stack.add_named(builder(), pid)
+
+        self.nav_list.connect("row-selected", self.on_nav_selected)
+        self.nav_list.select_row(self.nav_list.get_row_at_index(0))
+
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+
+    def on_nav_selected(self, _lb, row):
+        if row is not None:
+            idx = row.get_index()
+            self.stack.set_visible_child_name(self.page_ids[idx])
+
+    def make_page(self, title, subtitle):
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        outer.set_margin_top(22)
+        outer.set_margin_bottom(24)
+        outer.set_margin_start(24)
+        outer.set_margin_end(24)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        t = Gtk.Label(label=title, xalign=0)
+        t.get_style_context().add_class("page-title")
+        s = Gtk.Label(label=subtitle, xalign=0, wrap=True)
+        s.get_style_context().add_class("page-desc")
+        hdr.pack_start(t, False, False, 0)
+        hdr.pack_start(s, False, False, 0)
+        outer.pack_start(hdr, False, False, 0)
+        return outer
+
+    def make_card(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.get_style_context().add_class("card")
+        return box
+
+    def make_row(self, title, subtitle, widget):
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        lt = Gtk.Label(label=title, xalign=0)
+        lt.get_style_context().add_class("row-title")
+        left.pack_start(lt, False, False, 0)
+        if subtitle:
+            ls = Gtk.Label(label=subtitle, xalign=0, wrap=True)
+            ls.get_style_context().add_class("row-sub")
+            left.pack_start(ls, False, False, 0)
+        row.pack_start(left, True, True, 0)
+        widget.set_valign(Gtk.Align.CENTER)
+        row.pack_end(widget, False, False, 0)
+        return row
+
+    def build_general_page(self):
+        page = self.make_page("Sistema y Rendimiento", "Información del equipo, perfiles de energía y actualizaciones.")
+        info = get_system_info()
+
+        c_info = self.make_card()
+        for k, v in (
+            ("Sistema operativo", info["distro"]),
+            ("Procesador", info["cpu"]),
+            ("Gráficos", info["gpu"]),
+            ("Memoria RAM en uso", info["ram"]),
+            ("Kernel Linux", info["kernel"]),
+        ):
+            lbl = Gtk.Label(label=v, xalign=1, selectable=True)
+            lbl.set_max_width_chars(38)
+            lbl.set_ellipsize(3)
+            lbl.get_style_context().add_class("info-val")
+            c_info.pack_start(self.make_row(k, "", lbl), False, False, 0)
+        page.pack_start(c_info, False, False, 0)
+
+        c_perf = self.make_card()
+        pwr_combo = Gtk.ComboBoxText()
+        for pid, label in (("power-saver", "Ahorro de batería"), ("balanced", "Equilibrado"), ("performance", "Máximo rendimiento")):
+            pwr_combo.append(pid, label)
+        cur_pwr = run_cmd(["powerprofilesctl", "get"]) or "balanced"
+        pwr_combo.set_active_id(cur_pwr if cur_pwr in ("power-saver", "balanced", "performance") else "balanced")
+
+        def on_pwr_changed(cb):
+            val = cb.get_active_id()
+            if val:
+                write_state_key("POWER", val)
+                if shutil.which("powerprofilesctl"):
+                    run_bg(["powerprofilesctl", "set", val])
+
+        pwr_combo.connect("changed", on_pwr_changed)
+        c_perf.pack_start(
+            self.make_row("Perfil de energía", "Ajusta CPU y consumo para batería o máximo FPS.", pwr_combo),
+            False, False, 0,
+        )
+
+        btn_upd = Gtk.Button(label="Buscar actualizaciones")
+        btn_upd.get_style_context().add_class("accent-btn")
+        btn_upd.connect("clicked", lambda *_: run_bg(["luma-update"]))
+        c_perf.pack_start(
+            self.make_row("Actualizaciones del sistema y LumaDE", "Comprueba e instala mejoras desde GitHub y repositorios.", btn_upd),
+            False, False, 0,
+        )
+        page.pack_start(c_perf, False, False, 0)
+        return page
+
+    def build_appearance_page(self):
+        page = self.make_page("Apariencia y Escritorio", "Personaliza el tema, los efectos visuales, la barra y el fondo.")
+        state = read_state()
+
+        c_app = self.make_card()
+
+        # Tema Oscuro / Claro
+        sw_dark = Gtk.Switch()
+        sw_dark.set_active(state.get("THEME", "dark") == "dark")
+
+        def on_theme_toggle(sw, _pspec):
+            target = "dark" if sw.get_active() else "light"
+            write_state_key("THEME", target)
+            if shutil.which("luma-theme"):
+                run_bg(["luma-theme", target])
+
+        sw_dark.connect("notify::active", on_theme_toggle)
+        c_app.pack_start(
+            self.make_row("Modo Oscuro", "Alterna entre el tema oscuro y el tema claro en barra, ventanas y dock.", sw_dark),
+            False, False, 0,
+        )
+
+        # Efectos Picom (Modo Ultra-Ligero)
+        sw_fx = Gtk.Switch()
+        sw_fx.set_active(state.get("EFFECTS", "auto") != "off")
+
+        def on_fx_toggle(sw, _pspec):
+            if sw.get_active():
+                write_state_key("EFFECTS", "auto")
+                conf = os.path.join(CONFIG_DIR, "picom", "picom.conf")
+                run_bg(["bash", "-c", f"pkill -x picom 2>/dev/null || true; picom --config '{conf}' --backend glx -b 2>/dev/null || picom --config '{conf}' --backend xrender --no-vsync -b"])
+            else:
+                write_state_key("EFFECTS", "off")
+                run_bg(["pkill", "-x", "picom"])
+
+        sw_fx.connect("notify::active", on_fx_toggle)
+        c_app.pack_start(
+            self.make_row("Efectos visuales (Picom)", "Desactívalo en PCs de bajos recursos para ahorrar RAM y GPU al máximo.", sw_fx),
+            False, False, 0,
+        )
+
+        # Posición de la barra Polybar
+        bar_combo = Gtk.ComboBoxText()
+        bar_combo.append("bottom", "Abajo")
+        bar_combo.append("top", "Arriba")
+        is_bottom = True
+        if os.path.isfile(POLYBAR_CONF):
+            txt = open(POLYBAR_CONF, "r", encoding="utf-8", errors="ignore").read()
+            is_bottom = "bottom = true" in txt
+        bar_combo.set_active_id("bottom" if is_bottom else "top")
+
+        def on_bar_pos(cb):
+            pos = cb.get_active_id()
+            if not os.path.isfile(POLYBAR_CONF):
+                return
+            txt = open(POLYBAR_CONF, "r", encoding="utf-8", errors="ignore").read()
+            txt = re.sub(r"^bottom\s*=.*\n?", "", txt, flags=re.MULTILINE)
+            if pos == "bottom":
+                txt = txt.replace("[bar/luma]\n", "[bar/luma]\nbottom = true\n", 1)
+                txt = txt.replace("border-bottom-size", "border-top-size").replace("border-bottom-color", "border-top-color")
+            else:
+                txt = txt.replace("[bar/luma]\n", "[bar/luma]\nbottom = false\n", 1)
+                txt = txt.replace("border-top-size", "border-bottom-size").replace("border-top-color", "border-bottom-color")
+            with open(POLYBAR_CONF, "w", encoding="utf-8") as f:
+                f.write(txt)
+            launch = os.path.join(CONFIG_DIR, "polybar", "launch.sh")
+            run_bg(["bash", "-c", f"'{launch}'; sleep 1.2; pkill -x plank 2>/dev/null || true; plank >/dev/null 2>&1 &"])
+
+        bar_combo.connect("changed", on_bar_pos)
+        c_app.pack_start(
+            self.make_row("Posición de la barra", "Elige si prefieres la barra de estado arriba o abajo.", bar_combo),
+            False, False, 0,
+        )
+
+        # Iconos en escritorio (nemo-desktop)
+        sw_desk = Gtk.Switch()
+        sw_desk.set_active(run_cmd(["pgrep", "-x", "nemo-desktop"]) != "")
+
+        def on_desk_toggle(sw, _pspec):
+            if sw.get_active():
+                run_bg(["gsettings", "set", "org.nemo.desktop", "show-desktop-icons", "true"])
+                run_bg(["nemo-desktop"])
+            else:
+                run_bg(["gsettings", "set", "org.nemo.desktop", "show-desktop-icons", "false"])
+                run_bg(["pkill", "-x", "nemo-desktop"])
+
+        sw_desk.connect("notify::active", on_desk_toggle)
+        c_app.pack_start(
+            self.make_row("Iconos en el escritorio", "Muestra carpetas, archivos y accesos directos en el escritorio.", sw_desk),
+            False, False, 0,
+        )
+
+        # Fondo personalizado
+        btn_wall = Gtk.Button(label="Elegir imagen...")
+        btn_wall.get_style_context().add_class("pill-btn")
+
+        def on_choose_wall(_btn):
+            dlg = Gtk.FileChooserDialog(
+                title="Seleccionar fondo de pantalla",
+                parent=self,
+                action=Gtk.FileChooserAction.OPEN,
+            )
+            dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+            flt = Gtk.FileFilter()
+            flt.set_name("Imágenes (PNG/JPG)")
+            flt.add_mime_type("image/png")
+            flt.add_mime_type("image/jpeg")
+            dlg.add_filter(flt)
+            if dlg.run() == Gtk.ResponseType.OK:
+                path = dlg.get_filename()
+                if path:
+                    run_bg(["feh", "--bg-fill", path])
+                    run_bg(["gsettings", "set", "org.cinnamon.desktop.background", "picture-uri", f"file://{path}"])
+            dlg.destroy()
+
+        btn_wall.connect("clicked", on_choose_wall)
+        c_app.pack_start(
+            self.make_row("Fondo de pantalla", "Cambia la imagen de fondo del escritorio.", btn_wall),
+            False, False, 0,
+        )
+
+        page.pack_start(c_app, False, False, 0)
+        return page
+
+    def build_display_audio_page(self):
+        page = self.make_page("Pantallas y Sonido", "Brillo, luz nocturna, monitores y volumen del sistema.")
+
+        c_disp = self.make_card()
+
+        # Brillo
+        cur_b = 80
+        b_out = run_cmd(["brightnessctl", "-m"])
+        if b_out and "%" in b_out:
+            m = re.search(r"(\d+)%", b_out)
+            if m:
+                cur_b = int(m.group(1))
+        sc_bright = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 10, 100, 5)
+        sc_bright.set_value(cur_b)
+        sc_bright.set_size_request(190, -1)
+        sc_bright.set_draw_value(True)
+        sc_bright.connect("value-changed", lambda s: run_bg(["brightnessctl", "set", f"{int(s.get_value())}%"]))
+        c_disp.pack_start(self.make_row("Brillo de pantalla", "Ajusta la intensidad de la pantalla.", sc_bright), False, False, 0)
+
+        # Luz nocturna
+        sw_night = Gtk.Switch()
+        sw_night.set_active(run_cmd(["pgrep", "-x", "redshift"]) != "")
+
+        def on_night(sw, _pspec):
+            if sw.get_active():
+                run_bg(["redshift", "-P", "-O", "4200"])
+            else:
+                run_bg(["pkill", "-x", "redshift"])
+                run_bg(["redshift", "-x"])
+
+        sw_night.connect("notify::active", on_night)
+        c_disp.pack_start(
+            self.make_row("Luz nocturna", "Reduce la luz azul para descansar la vista.", sw_night),
+            False, False, 0,
+        )
+
+        btn_mon = Gtk.Button(label="Configurar monitores")
+        btn_mon.get_style_context().add_class("pill-btn")
+        btn_mon.connect("clicked", lambda *_: run_bg(["luma-displays"] if shutil.which("luma-displays") else ["arandr"]))
+        c_disp.pack_start(
+            self.make_row("Múltiples pantallas", "Ajusta resolución, posición y pantalla principal.", btn_mon),
+            False, False, 0,
+        )
+        page.pack_start(c_disp, False, False, 0)
+
+        # Audio
+        c_aud = self.make_card()
+        cur_vol = 70
+        v_out = run_cmd(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+        if v_out:
+            m = re.search(r"(\d+)%", v_out)
+            if m:
+                cur_vol = min(150, int(m.group(1)))
+        sc_vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 120, 5)
+        sc_vol.set_value(cur_vol)
+        sc_vol.set_size_request(190, -1)
+        sc_vol.connect("value-changed", lambda s: run_bg(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{int(s.get_value())}%"]))
+        c_aud.pack_start(self.make_row("Volumen principal", "Control de salida de audio (PipeWire / PulseAudio).", sc_vol), False, False, 0)
+
+        btn_mix = Gtk.Button(label="Mezclador avanzado")
+        btn_mix.get_style_context().add_class("pill-btn")
+        btn_mix.connect("clicked", lambda *_: run_bg(["pavucontrol"]))
+        c_aud.pack_start(self.make_row("Dispositivos de audio", "Elige micrófono, altavoces o HDMI.", btn_mix), False, False, 0)
+        page.pack_start(c_aud, False, False, 0)
+
+        return page
+
+    def build_network_page(self):
+        page = self.make_page("Wi-Fi y Bluetooth", "Conexiones inalámbricas y dispositivos emparejados.")
+        c_net = self.make_card()
+
+        wifi_state = run_cmd(["nmcli", "radio", "wifi"])
+        sw_wifi = Gtk.Switch()
+        sw_wifi.set_active(wifi_state == "enabled")
+        sw_wifi.connect("notify::active", lambda sw, _: run_bg(["nmcli", "radio", "wifi", "on" if sw.get_active() else "off"]))
+        c_net.pack_start(self.make_row("Wi-Fi", "Activa o desactiva la tarjeta inalámbrica.", sw_wifi), False, False, 0)
+
+        btn_wifi = Gtk.Button(label="Elegir red Wi-Fi")
+        btn_wifi.get_style_context().add_class("pill-btn")
+        btn_wifi.connect("clicked", lambda *_: run_bg(["luma-wifi"] if shutil.which("luma-wifi") else ["nm-connection-editor"]))
+        c_net.pack_start(self.make_row("Redes disponibles", "Conéctate a una red Wi-Fi.", btn_wifi), False, False, 0)
+
+        btn_bt = Gtk.Button(label="Abrir Bluetooth")
+        btn_bt.get_style_context().add_class("pill-btn")
+        btn_bt.connect("clicked", lambda *_: run_bg(["luma-bt"] if shutil.which("luma-bt") else ["blueman-manager"]))
+        c_net.pack_start(self.make_row("Dispositivos Bluetooth", "Empareja audífonos, controles o altavoces.", btn_bt), False, False, 0)
+
+        page.pack_start(c_net, False, False, 0)
+        return page
+
+    def build_input_page(self):
+        page = self.make_page("Teclado y Touchpad", "Comodidad de escritura, gestos del touchpad y atajos.")
+        c_inp = self.make_card()
+
+        sw_tap = Gtk.Switch()
+        sw_tap.set_active(True)
+
+        def apply_touchpad_prop(prop, enabled):
+            ids = run_cmd(["xinput", "list", "--id-only"]).splitlines()
+            val = "1" if enabled else "0"
+            for dev_id in ids:
+                if prop in run_cmd(["xinput", "list-props", dev_id]):
+                    run_bg(["xinput", "set-prop", dev_id, prop, val])
+
+        sw_tap.connect("notify::active", lambda sw, _: apply_touchpad_prop("libinput Tapping Enabled", sw.get_active()))
+        c_inp.pack_start(self.make_row("Tocar para hacer clic", "Toca suavemente el touchpad en lugar de presionar.", sw_tap), False, False, 0)
+
+        sw_nat = Gtk.Switch()
+        sw_nat.set_active(True)
+        sw_nat.connect("notify::active", lambda sw, _: apply_touchpad_prop("libinput Natural Scrolling Enabled", sw.get_active()))
+        c_inp.pack_start(self.make_row("Desplazamiento natural", "Desliza con dos dedos como en teléfono / macOS.", sw_nat), False, False, 0)
+
+        page.pack_start(c_inp, False, False, 0)
+
+        c_keys = self.make_card()
+        shortcuts = [
+            ("Win + D", "Mostrar u ocultar escritorio"),
+            ("Win + E", "Abrir gestor de archivos (Nemo)"),
+            ("Win + Espacio / Win + R", "Abrir buscador rápido (Spotlight)"),
+            ("Win + I / Win + X", "Abrir Configuración / Centro de Acción"),
+            ("Win + V", "Historial de portapapeles"),
+            ("Win + Shift + S", "Captura de pantalla de área"),
+            ("Ctrl + Shift + Esc", "Administrador de tareas"),
+        ]
+        for k, desc in shortcuts:
+            lbl = Gtk.Label(label=k, xalign=1)
+            lbl.get_style_context().add_class("info-val")
+            c_keys.pack_start(self.make_row(desc, "", lbl), False, False, 0)
+        page.pack_start(c_keys, False, False, 0)
+        return page
+
+    def build_windows_page(self):
+        page = self.make_page("Aplicaciones Windows (Winnux)", "Compatibilidad para .exe, .msi, juegos y optimización de caché.")
+
+        c_stat = self.make_card()
+        wine_ver = run_cmd(["wine", "--version"]) or "No detectado"
+        has_dxvk = "Activo" if (shutil.which("dxvk-setup") or os.path.isdir("/usr/lib/dxvk")) else "Integrado"
+        has_gm = "Activo" if shutil.which("gamemoderun") else "No instalado"
+        for k, v in (
+            ("Motor Wine", wine_ver),
+            ("DXVK (DirectX → Vulkan)", has_dxvk),
+            ("Feral GameMode", has_gm),
+        ):
+            lbl = Gtk.Label(label=v, xalign=1)
+            lbl.get_style_context().add_class("info-val")
+            c_stat.pack_start(self.make_row(k, "", lbl), False, False, 0)
+        page.pack_start(c_stat, False, False, 0)
+
+        c_act = self.make_card()
+        btn_exe = Gtk.Button(label="Elegir archivo .exe...")
+        btn_exe.get_style_context().add_class("accent-btn")
+
+        def on_pick_exe(_btn):
+            dlg = Gtk.FileChooserDialog(
+                title="Seleccionar ejecutable Windows (.exe)",
+                parent=self,
+                action=Gtk.FileChooserAction.OPEN,
+            )
+            dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+            flt = Gtk.FileFilter()
+            flt.set_name("Ejecutables Windows (*.exe, *.msi)")
+            flt.add_pattern("*.exe")
+            flt.add_pattern("*.EXE")
+            flt.add_pattern("*.msi")
+            dlg.add_filter(flt)
+            if dlg.run() == Gtk.ResponseType.OK:
+                exe_path = dlg.get_filename()
+                if exe_path:
+                    run_bg(["luma-win-run", "--reconfigure", exe_path])
+            dlg.destroy()
+
+        btn_exe.connect("clicked", on_pick_exe)
+        c_act.pack_start(
+            self.make_row("Configurar un programa Windows", "Cambia la versión de Windows (Win 10 / 7 / XP) de cualquier .exe.", btn_exe),
+            False, False, 0,
+        )
+
+        btn_clean = Gtk.Button(label="Liberar RAM ahora")
+        btn_clean.get_style_context().add_class("pill-btn")
+
+        def on_clean_wine(btn):
+            btn.set_label("Limpiando...")
+            def task():
+                subprocess.run(["wineserver", "-k"], stderr=subprocess.DEVNULL)
+                GLib.idle_add(lambda: btn.set_label("RAM liberada ✓"))
+            threading.Thread(target=task, daemon=True).start()
+
+        btn_clean.connect("clicked", on_clean_wine)
+        c_act.pack_start(
+            self.make_row("Cerrar procesos Wine en segundo plano", "Detiene wineserver residual para liberar memoria RAM.", btn_clean),
+            False, False, 0,
+        )
+        page.pack_start(c_act, False, False, 0)
+        return page
+
+
+def main():
+    if not os.environ.get("DISPLAY"):
+        return
+    LumaSettingsApp()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()
