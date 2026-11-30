@@ -8,14 +8,14 @@
       <property name="position" type="string" value="p=8;x=683;y=746"/>
       <property name="length" type="uint" value="100"/>
       <property name="position-locked" type="bool" value="true"/>
-      <property name="icon-size" type="uint" value="22"/>
+      <property name="icon-size" type="uint" value="20"/>
       <property name="size" type="uint" value="44"/>
       <property name="background-style" type="uint" value="1"/>
       <property name="background-rgba" type="array">
         <value type="double" value="0.06"/>
         <value type="double" value="0.06"/>
         <value type="double" value="0.09"/>
-        <value type="double" value="0.92"/>
+        <value type="double" value="0.94"/>
       </property>
       <property name="plugin-ids" type="array">
         <value type="int" value="1"/>
@@ -27,7 +27,6 @@
         <value type="int" value="7"/>
         <value type="int" value="8"/>
         <value type="int" value="9"/>
-        <value type="int" value="10"/>
         <value type="int" value="11"/>
       </property>
     </property>
@@ -64,7 +63,7 @@
     </property>
     <property name="plugin-5" type="string" value="systray">
       <property name="square-icons" type="bool" value="true"/>
-      <property name="icon-size" type="int" value="16"/>
+      <property name="icon-size" type="int" value="18"/>
     </property>
     <property name="plugin-6" type="string" value="pulseaudio">
       <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
