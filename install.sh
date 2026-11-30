@@ -316,6 +316,19 @@ if command -v gsettings >/dev/null 2>&1; then
     gsettings set org.cinnamon.desktop.default-applications.terminal exec-arg '-x' 2>/dev/null || true
 fi
 
+# Acción de menú contextual en Nemo: "Enviar al escritorio"
+NEMO_ACTIONS_DIR="${HOME}/.local/share/nemo/actions"
+mkdir -p "${NEMO_ACTIONS_DIR}"
+cat > "${NEMO_ACTIONS_DIR}/luma-send-to-desktop.nemo_action" <<EOF
+[Nemo Action]
+Name=Enviar al escritorio
+Comment=Crea un acceso directo en el escritorio
+Exec=${BIN_DEST}/luma-send-to-desktop %F
+Icon-Name=user-desktop
+Selection=any
+Extensions=any;
+EOF
+
 PLANK_LAUNCHERS="${HOME}/.config/plank/dock1/launchers"
 mkdir -p "${PLANK_LAUNCHERS}"
 if [ ! -f "${PLANK_LAUNCHERS}/01-luma-launchpad.dockitem" ]; then
