@@ -702,6 +702,31 @@ class LumaSettingsApp(Gtk.Window):
             self.make_row("Cerrar procesos Wine en segundo plano", "Detiene wineserver residual para liberar memoria RAM.", btn_clean),
             False, False, 0,
         )
+
+        btn_mime = Gtk.Button(label="Reparar doble clic .exe")
+        btn_mime.get_style_context().add_class("pill-btn")
+
+        def on_fix_mime(btn):
+            mimes = (
+                "application/x-ms-dos-executable",
+                "application/x-msdownload",
+                "application/x-dosexec",
+                "application/vnd.microsoft.portable-executable",
+                "application/x-msi",
+                "application/x-ms-shortcut",
+                "application/x-bat",
+                "application/x-msdos-program",
+            )
+            for m in mimes:
+                run_cmd(["xdg-mime", "default", "luma-winnux-exe.desktop", m])
+            run_bg(["update-desktop-database", os.path.expanduser("~/.local/share/applications")])
+            btn.set_label("Asociación reparada ✓")
+
+        btn_mime.connect("clicked", on_fix_mime)
+        c_act.pack_start(
+            self.make_row("Asociar .exe / .msi en LumaDE", "Asegura que el doble clic abra tus programas Windows con Winnux solo en LumaDE.", btn_mime),
+            False, False, 0,
+        )
         page.pack_start(c_act, False, False, 0)
         return page
 

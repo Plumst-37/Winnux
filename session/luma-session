@@ -9,6 +9,15 @@ export XDG_SESSION_TYPE="x11"
 export GSK_RENDERER="cairo"
 export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
 
+# Asegurar asociación de doble clic (.exe/.msi/.bat/.lnk) solo dentro de LumaDE
+if command -v xdg-mime >/dev/null 2>&1 && [ -f "${HOME}/.local/share/applications/luma-winnux-exe.desktop" ]; then
+    (
+        for mime in application/x-ms-dos-executable application/x-msdownload application/x-dosexec application/vnd.microsoft.portable-executable application/x-msi application/x-ms-shortcut application/x-bat application/x-msdos-program; do
+            xdg-mime default luma-winnux-exe.desktop "$mime" 2>/dev/null || true
+        done
+    ) &
+fi
+
 CONFIG_DIR="${HOME}/.config/lumade"
 STATE_FILE="${CONFIG_DIR}/state.conf"
 

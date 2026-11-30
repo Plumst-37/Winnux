@@ -262,6 +262,7 @@ Icon=view-app-grid-symbolic
 Terminal=false
 Type=Application
 Categories=System;
+OnlyShowIn=LumaDE;
 EOF
 
 cat > "${APP_DIR}/luma-control.desktop" <<EOF
@@ -273,6 +274,7 @@ Icon=preferences-system
 Terminal=false
 Type=Application
 Categories=Settings;
+OnlyShowIn=LumaDE;
 EOF
 
 cat > "${APP_DIR}/luma-settings.desktop" <<EOF
@@ -284,6 +286,7 @@ Icon=preferences-system
 Terminal=false
 Type=Application
 Categories=Settings;System;
+OnlyShowIn=LumaDE;
 EOF
 
 cat > "${APP_DIR}/luma-displays.desktop" <<EOF
@@ -295,6 +298,7 @@ Icon=preferences-desktop-display
 Terminal=false
 Type=Application
 Categories=Settings;
+OnlyShowIn=LumaDE;
 EOF
 
 rm -f "${APP_DIR}/luma-vessel-exe.desktop" 2>/dev/null || true
@@ -308,6 +312,7 @@ Terminal=false
 Type=Application
 MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/x-ms-shortcut;application/x-bat;application/x-msdos-program;
 NoDisplay=false
+OnlyShowIn=LumaDE;
 EOF
 
 if command -v xdg-mime >/dev/null 2>&1; then
