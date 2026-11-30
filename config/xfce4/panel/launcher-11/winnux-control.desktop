@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Winnux OS
+Comment=Centro de Control Winnux
+Exec=winnux-settings
+Icon=winnux-corner
+Terminal=false
+Type=Application
+StartupNotify=false

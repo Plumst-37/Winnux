@@ -93,6 +93,10 @@
         <value type="string" value="+logout-dialog"/>
       </property>
     </property>
-    <property name="plugin-11" type="string" value="showdesktop"/>
+    <property name="plugin-11" type="string" value="launcher">
+      <property name="items" type="array">
+        <value type="string" value="winnux-control.desktop"/>
+      </property>
+    </property>
   </property>
 </channel>

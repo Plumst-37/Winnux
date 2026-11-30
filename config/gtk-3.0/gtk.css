@@ -88,22 +88,18 @@
     padding: 0 8px;
 }
 
-/* Windows-style subtle Show Desktop strip on far right */
-.xfce4-panel #showdesktop-11 image {
-    opacity: 0;
+/* Winnux OS corner badge launcher */
+.xfce4-panel #launcher-11 button {
+    margin: 5px 8px 5px 4px;
+    padding: 0 8px;
+    border-radius: 9px;
+    background-color: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.22);
 }
 
-.xfce4-panel #showdesktop-11 {
-    min-width: 10px;
-    padding: 0;
-    margin: 6px 3px 6px 4px;
-    border-radius: 3px;
-    border-left: 1px solid rgba(255, 255, 255, 0.18);
-    background-color: transparent;
-}
-
-.xfce4-panel #showdesktop-11:hover {
-    background-color: rgba(255, 255, 255, 0.14);
+.xfce4-panel #launcher-11 button:hover {
+    background-color: rgba(56, 189, 248, 0.20);
+    border-color: rgba(96, 165, 250, 0.45);
 }
 
 /* Whisker Menu popup window */

@@ -196,7 +196,7 @@ if [ -d "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" ] && [ ! -f "${HOME}/
     cp -a "${HOME}/.config/xfce4" "${HOME}/.config/xfce4-backup-$(date +%F_%H%M%S)" 2>/dev/null || true
 fi
 cp -f "${SCRIPT_DIR}/config/xfce4/xfconf/xfce-perchannel-xml/"*.xml "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/"
-[ -d "${SCRIPT_DIR}/config/xfce4/panel" ] && cp -f "${SCRIPT_DIR}/config/xfce4/panel/"*.rc "${HOME}/.config/xfce4/panel/" 2>/dev/null || true
+[ -d "${SCRIPT_DIR}/config/xfce4/panel" ] && cp -rf "${SCRIPT_DIR}/config/xfce4/panel/"* "${HOME}/.config/xfce4/panel/" 2>/dev/null || true
 touch "${HOME}/.config/xfce4/.winnux_configured"
 
 [ -f "${SCRIPT_DIR}/config/Thunar/uca.xml" ] && cp -f "${SCRIPT_DIR}/config/Thunar/uca.xml" "${HOME}/.config/Thunar/uca.xml"
@@ -208,11 +208,13 @@ EFFECTS="auto"
 EOF
 fi
 
-# Icono de inicio Winnux y CSS moderno para barra inferior en XFCE Panel
+# Iconos Winnux y CSS moderno para barra inferior en XFCE Panel
 mkdir -p "${HOME}/.local/share/icons/hicolor/scalable/apps"
 [ -f "${SCRIPT_DIR}/config/icons/winnux-start.svg" ] && cp -f "${SCRIPT_DIR}/config/icons/winnux-start.svg" "${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-start.svg"
+[ -f "${SCRIPT_DIR}/config/icons/winnux-corner.svg" ] && cp -f "${SCRIPT_DIR}/config/icons/winnux-corner.svg" "${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-corner.svg"
 gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
 sed -i "s|value=\"winnux-start\"|value=\"${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-start.svg\"|" "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+[ -f "${HOME}/.config/xfce4/panel/launcher-11/winnux-control.desktop" ] && sed -i "s|^Icon=winnux-corner$|Icon=${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-corner.svg|" "${HOME}/.config/xfce4/panel/launcher-11/winnux-control.desktop"
 
 if [ -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" ]; then
     cp -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" "${HOME}/.config/gtk-3.0/gtk.css"
