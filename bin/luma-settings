@@ -451,8 +451,15 @@ class LumaSettingsApp(Gtk.Window):
                 txt = txt.replace("border-top-size", "border-bottom-size").replace("border-top-color", "border-bottom-color")
             with open(POLYBAR_CONF, "w", encoding="utf-8") as f:
                 f.write(txt)
+            rc_xml = os.path.join(CONFIG_DIR, "openbox", "rc.xml")
+            if os.path.isfile(rc_xml):
+                rc_txt = open(rc_xml, "r", encoding="utf-8", errors="ignore").read()
+                top_m = "4" if pos == "bottom" else "32"
+                rc_txt = re.sub(r"<top>\d+</top>", f"<top>{top_m}</top>", rc_txt, count=1)
+                with open(rc_xml, "w", encoding="utf-8") as f:
+                    f.write(rc_txt)
             launch = os.path.join(CONFIG_DIR, "polybar", "launch.sh")
-            run_bg(["bash", "-c", f"'{launch}'; sleep 1.2; pkill -x plank 2>/dev/null || true; plank >/dev/null 2>&1 &"])
+            run_bg(["bash", "-c", f"openbox --reconfigure; '{launch}'; sleep 1.2; pkill -x plank 2>/dev/null || true; plank >/dev/null 2>&1 &"])
 
         bar_combo.connect("changed", on_bar_pos)
         c_app.pack_start(

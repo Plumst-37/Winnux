@@ -77,8 +77,8 @@
     <popupPosition>Center</popupPosition>
   </resize>
   <margins>
-    <top>32</top>
-    <bottom>6</bottom>
+    <top>4</top>
+    <bottom>4</bottom>
     <left>8</left>
     <right>8</right>
   </margins>
