@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-CONFIG_DIR="${HOME}/.config/lumade"
+CONFIG_DIR="${HOME}/.config/winnux"
 
 # Bloqueo exclusivo para evitar lanzamientos simultáneos que dupliquen la barra
-exec 9>/tmp/luma-polybar.lock
+exec 9>/tmp/winnux-polybar.lock
 flock -x 9
 
 # Terminar cualquier instancia previa de polybar de forma limpia
@@ -38,8 +38,8 @@ if command -v xrandr >/dev/null 2>&1; then
         MONITORS=$(xrandr --query | awk '/ connected/{print $1}' | awk '!seen[$0]++')
     fi
     for m in $MONITORS; do
-        MONITOR="$m" polybar --config="${CONFIG_DIR}/polybar/config.ini" luma >/dev/null 2>&1 9>&- &
+        MONITOR="$m" polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
     done
 else
-    polybar --config="${CONFIG_DIR}/polybar/config.ini" luma >/dev/null 2>&1 9>&- &
+    polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
 fi

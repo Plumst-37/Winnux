@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
-  <menu id="root-menu" label="LumaDE">
+  <menu id="root-menu" label="Winnux">
     <item label="Spotlight (Buscar apps)">
-      <action name="Execute"><command>luma-spotlight</command></action>
+      <action name="Execute"><command>winnux-spotlight</command></action>
     </item>
     <item label="Terminal">
       <action name="Execute"><command>xfce4-terminal</command></action>
@@ -12,23 +12,23 @@
     </item>
     <separator/>
     <item label="Apariencia (Claro / Oscuro / Ligero)">
-      <action name="Execute"><command>luma-theme</command></action>
+      <action name="Execute"><command>winnux-theme</command></action>
     </item>
     <item label="Configuración GTK">
       <action name="Execute"><command>lxappearance</command></action>
     </item>
     <item label="Captura de pantalla">
-      <action name="Execute"><command>luma-screenshot</command></action>
+      <action name="Execute"><command>winnux-screenshot</command></action>
     </item>
     <item label="Atajos de teclado y ratón">
-      <action name="Execute"><command>luma-help</command></action>
+      <action name="Execute"><command>winnux-help</command></action>
     </item>
     <separator/>
-    <item label="Recargar LumaDE">
+    <item label="Recargar Winnux">
       <action name="Reconfigure"/>
     </item>
     <item label="Sistema / Apagar">
-      <action name="Execute"><command>luma-power</command></action>
+      <action name="Execute"><command>winnux-power</command></action>
     </item>
   </menu>
 </openbox_menu>

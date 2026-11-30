@@ -1,4 +1,4 @@
-@import "~/.config/lumade/rofi/colors.rasi"
+@import "~/.config/winnux/rofi/colors.rasi"
 
 configuration {
     font: "Inter Medium 10.5";

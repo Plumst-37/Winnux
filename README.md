@@ -1,6 +1,6 @@
 <div align="center">
 
-# ✨ LumaDE × Winnux — Entorno de Escritorio Linux Moderno y Ultraligero
+# ✨ Winnux — Entorno de Escritorio Linux Moderno y Ultraligero
 ### *Diseño estilo macOS (Openbox + Picom + Polybar + Plank + Nemo) con soporte gráfico nativo Winnux para aplicaciones Windows*
 
 [![Multi-Distro](https://img.shields.io/badge/Linux-Debian%20%7C%20Ubuntu%20%7C%20Arch%20%7C%20Fedora%20%7C%20openSUSE-8b5cf6?style=for-the-badge&logo=linux)](https://github.com/Plumst-37/Winnux)
@@ -10,7 +10,7 @@
 
 <br/>
 
-**LumaDE** es un entorno de escritorio Linux completo, rápido y de muy bajo consumo, diseñado para que cualquier usuario pueda trabajar, navegar y ejecutar programas de Windows sin complicaciones ni configuraciones manuales.
+**Winnux** es un entorno de escritorio Linux completo, rápido y de muy bajo consumo, diseñado para que cualquier usuario pueda trabajar, navegar y ejecutar programas de Windows sin complicaciones ni configuraciones manuales.
 
 </div>
 
@@ -19,7 +19,7 @@
 ## 📸 Capturas Reales del Escritorio
 
 ### Escritorio Principal (Polybar + Dock Plank Cristal)
-![Escritorio LumaDE](assets/screenshots/desktop-dark.png)
+![Escritorio Winnux](assets/screenshots/desktop-dark.png)
 
 ### Launchpad y Spotlight
 <table>
@@ -28,8 +28,8 @@
     <td align="center"><b>Spotlight (Super + Espacio)</b></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/launchpad.png" alt="Launchpad LumaDE" width="100%"/></td>
-    <td><img src="assets/screenshots/spotlight.png" alt="Spotlight LumaDE" width="100%"/></td>
+    <td><img src="assets/screenshots/launchpad.png" alt="Launchpad Winnux" width="100%"/></td>
+    <td><img src="assets/screenshots/spotlight.png" alt="Spotlight Winnux" width="100%"/></td>
   </tr>
 </table>
 
@@ -40,8 +40,8 @@
     <td align="center"><b>Lanzador `.exe` Minimalista (GTK3/Cairo)</b></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/control-center.png" alt="Centro de Acción LumaDE" width="100%"/></td>
-    <td><img src="assets/screenshots/exe-loader.png" alt="Lanzador .exe LumaDE" width="100%"/></td>
+    <td><img src="assets/screenshots/control-center.png" alt="Centro de Acción Winnux" width="100%"/></td>
+    <td><img src="assets/screenshots/exe-loader.png" alt="Lanzador .exe Winnux" width="100%"/></td>
   </tr>
 </table>
 
@@ -55,7 +55,7 @@ Abre tu terminal, pega este comando y presiona **Enter**:
 curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash
 ```
 
-Al terminar, **cierra sesión** y elige **`LumaDE`** en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`).
+Al terminar, **cierra sesión** y elige **`Winnux`** en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`).
 
 <details>
 <summary><b>📦 Instalación manual con Git</b></summary>
@@ -83,17 +83,17 @@ El instalador detecta automáticamente tu distribución e instala todos los paqu
 
 ---
 
-## 🧩 Qué Incluye LumaDE
+## 🧩 Qué Incluye Winnux
 
-- **Gestor de ventanas (`Openbox`):** Botones semáforo estilo macOS a la izquierda, temas `Luma-Dark` y `Luma-Light`, acoplamiento rápido de ventanas y escritorios virtuales.
+- **Gestor de ventanas (`Openbox`):** Botones semáforo estilo macOS a la izquierda, temas `Winnux-Dark` y `Winnux-Light`, acoplamiento rápido de ventanas y escritorios virtuales.
 - **Barra superior (`Polybar`):** Menú de aplicaciones, indicadores de escritorio, ventana activa, batería, Wi-Fi, Bluetooth, búsqueda Spotlight, reloj y menú de apagado.
-- **Dock inferior (`Plank`):** Tema cristal `Luma-Glass` con zoom suave, ocultamiento inteligente y accesos directos configurados automáticamente según tu navegador instalado.
-- **Centro de Acción (`ControlCenter.qml` / `luma-control`):** Control rápido de Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, volumen, brillo, perfiles de energía (**Ahorro / Equilibrado / Rendimiento**) y panel de notificaciones (`Dunst`).
-- **Historial de Portapapeles (`luma-clipboard` / `luma-clipd`):** Acceso rápido al historial de texto copiado.
+- **Dock inferior (`Plank`):** Tema cristal `Winnux-Glass` con zoom suave, ocultamiento inteligente y accesos directos configurados automáticamente según tu navegador instalado.
+- **Centro de Acción (`ControlCenter.qml` / `winnux-control`):** Control rápido de Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, volumen, brillo, perfiles de energía (**Ahorro / Equilibrado / Rendimiento**) y panel de notificaciones (`Dunst`).
+- **Historial de Portapapeles (`winnux-clipboard` / `winnux-clipd`):** Acceso rápido al historial de texto copiado.
 - **Compositor inteligente (`Picom`):** Transparencias, sombras y esquinas redondeadas con respaldo automático (`glx` → `xrender`) y **Modo Ultra-Ligero** para equipos con pocos recursos.
 - **Gestor de archivos (`Nemo`) + Iconos (`Papirus`):** Interfaz limpia preconfigurada.
 - **Programas Windows con Doble Clic (100% Gráfico + Auto-Calibración):** Al hacer doble clic en `.exe`, `.msi`, `.bat` o `.lnk`, muestra un diálogo minimalista estilo macOS (`GTK3/Cairo` con extracción de icono del `.exe`), selector gráfico de versión de Windows (`Windows 10` / `Windows 7` / `Windows XP`), auto-calibración multi-CPU/multi-GPU (`Fsync`/`Esync`, `DXVK`, `NVIDIA`/`AMD`/`Intel`) y recuperación gráfica ante errores sin mostrar consolas.
-- **Pantalla de Inicio y Arranque:** Temas integrados para **SDDM (`Luma-Login`)** y **GRUB (`Luma-GRUB`)**.
+- **Pantalla de Inicio y Arranque:** Temas integrados para **SDDM (`Winnux-Login`)** y **GRUB (`Winnux-GRUB`)**.
 
 ---
 
@@ -124,8 +124,8 @@ El instalador detecta automáticamente tu distribución e instala todos los paqu
 ├── uninstall.sh        # Desinstalador limpio
 ├── bin/                # Herramientas gráficas (Spotlight, Launchpad, Control, Audio, Wi-Fi, BT, Windows)
 ├── config/             # Configuraciones de Openbox, Polybar, Picom, Rofi y Dunst
-├── session/            # Sesión X11 (luma-session y lumade.desktop)
-├── themes/             # Temas Luma-Dark, Luma-Light, Plank Luma-Glass, SDDM y GRUB
+├── session/            # Sesión X11 (winnux-session y winnux.desktop)
+├── themes/             # Temas Winnux-Dark, Winnux-Light, Plank Winnux-Glass, SDDM y GRUB
 ├── wallpapers/         # Fondos de pantalla y generador PNG integrado
 └── assets/screenshots/ # Capturas reales del entorno
 ```

@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Gestor visual y automático de múltiples pantallas para Winnux (GTK3 + xrandr)."""
+import os
+import re
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+CONFIG_DIR = os.path.expanduser("~/.config/winnux")
+STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
+SAVED_SCRIPT = os.path.join(CONFIG_DIR, "displays.sh")
+
+
+def get_theme() -> str:
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("THEME="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return "dark"
+
+
+def get_outputs() -> tuple[list[dict], list[str]]:
+    """Devuelve (pantallas_conectadas, salidas_desconectadas)."""
+    out = subprocess.check_output(["xrandr", "--query"], text=True, stderr=subprocess.DEVNULL)
+    connected: list[dict] = []
+    disconnected: list[str] = []
+    for line in out.splitlines():
+        if " connected" in line:
+            name = line.split()[0]
+            m = re.search(r"(\d+x\d+)\+\d+\+\d+", line)
+            connected.append(
+                {
+                    "name": name,
+                    "primary": " primary " in line,
+                    "active": m is not None,
+                    "mode": m.group(1) if m else "Inactiva",
+                }
+            )
+        elif " disconnected" in line:
+            disconnected.append(line.split()[0])
+    return connected, disconnected
+
+
+def refresh_desktop(start_bar: bool = True) -> None:
+    theme = get_theme()
+    wp = os.path.join(CONFIG_DIR, "wallpapers", f"winnux-{theme}.png")
+    if os.path.exists(wp):
+        subprocess.Popen(["feh", "--bg-fill", wp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if start_bar:
+        launch = os.path.join(CONFIG_DIR, "polybar", "launch.sh")
+        if os.path.exists(launch):
+            subprocess.Popen(["setsid", "-f", launch], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def save_and_run(args: list[str]) -> None:
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    cmd = ["xrandr"] + args
+    subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(SAVED_SCRIPT, "w", encoding="utf-8") as f:
+        f.write("#!/usr/bin/env bash\n")
+        f.write(" ".join(cmd) + "\n")
+    os.chmod(SAVED_SCRIPT, 0o755)
+    refresh_desktop()
+
+
+def apply_mode(mode: str) -> None:
+    connected, disconnected = get_outputs()
+    if not connected:
+        return
+
+    args: list[str] = []
+    for d in disconnected:
+        args.extend(["--output", d, "--off"])
+
+    names = [c["name"] for c in connected]
+    primary = names[0]
+
+    if mode == "extend-right":
+        args.extend(["--output", primary, "--auto", "--primary"])
+        prev = primary
+        for n in names[1:]:
+            args.extend(["--output", n, "--auto", "--right-of", prev])
+            prev = n
+    elif mode == "extend-left":
+        args.extend(["--output", primary, "--auto", "--primary"])
+        prev = primary
+        for n in names[1:]:
+            args.extend(["--output", n, "--auto", "--left-of", prev])
+            prev = n
+    elif mode == "mirror":
+        args.extend(["--output", primary, "--auto", "--primary"])
+        for n in names[1:]:
+            args.extend(["--output", n, "--auto", "--same-as", primary])
+    elif mode == "only-primary":
+        args.extend(["--output", primary, "--auto", "--primary"])
+        for n in names[1:]:
+            args.extend(["--output", n, "--off"])
+    elif mode == "only-external" and len(names) > 1:
+        ext = names[1]
+        args.extend(["--output", ext, "--auto", "--primary", "--output", primary, "--off"])
+        for n in names[2:]:
+            args.extend(["--output", n, "--auto", "--right-of", ext])
+    else:
+        return
+
+    save_and_run(args)
+
+
+class DisplaysWindow(Gtk.Window):
+    def __init__(self) -> None:
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.set_title("Configurar Pantallas")
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_keep_above(True)
+        self.set_app_paintable(True)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_default_size(400, 100)
+
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.set_visual(visual)
+
+        css = b"""
+        window {
+            background-color: rgba(28, 28, 30, 0.84);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 20px;
+        }
+        .title {
+            color: #F4F4F5;
+            font-family: "Inter SemiBold", Inter, Sans;
+            font-size: 15px;
+            font-weight: 700;
+        }
+        .sub {
+            color: #A1A1AA;
+            font-family: Inter, Sans;
+            font-size: 11.5px;
+        }
+        .card {
+            background-color: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 14px;
+            padding: 12px 14px;
+        }
+        .btn {
+            background-color: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 10px;
+            color: #F4F4F5;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 12px;
+            padding: 8px 14px;
+            outline: none;
+            box-shadow: none;
+            transition: all 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .btn:hover {
+            background-color: rgba(255, 255, 255, 0.15);
+        }
+        .btn:active {
+            transform: scale(0.97);
+        }
+        .btn-primary {
+            background-color: #E4E4E7;
+            border-color: #E4E4E7;
+            color: #18181B;
+        }
+        .btn-primary label {
+            color: #18181B;
+        }
+        .close-btn {
+            background-color: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 10px;
+            color: #F4F4F5;
+            font-family: FontAwesome, Inter, Sans;
+            font-size: 12px;
+            padding: 10px;
+            outline: none;
+            box-shadow: none;
+            transition: all 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .close-btn:hover {
+            background-color: rgba(255, 255, 255, 0.15);
+        }
+        label { color: #F4F4F5; font-family: Inter, Sans; }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
+        root.set_margin_top(16)
+        root.set_margin_bottom(16)
+        self.add(root)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl = Gtk.Label(label="  Pantallas y Monitores")
+        lbl.get_style_context().add_class("title")
+        lbl.set_xalign(0)
+        hdr.pack_start(lbl, True, True, 0)
+
+        close_b = Gtk.Button(label="")
+        close_b.get_style_context().add_class("close-btn")
+        close_b.connect("clicked", lambda *_: Gtk.main_quit())
+        hdr.pack_end(close_b, False, False, 0)
+        root.pack_start(hdr, False, False, 0)
+
+        # Lista de pantallas detectadas
+        self.info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.info_box.get_style_context().add_class("card")
+        root.pack_start(self.info_box, False, False, 0)
+        self.refresh_info()
+
+        # Opciones rápidas estilo Win+P / macOS
+        modes = [
+            ("extend-right", "  Extender pantallas (Derecha)", True),
+            ("extend-left", "  Extender pantallas (Izquierda)", False),
+            ("mirror", "  Duplicar pantallas (Espejo)", False),
+            ("only-primary", "  Solo pantalla principal", False),
+            ("only-external", "  Solo pantalla externa", False),
+        ]
+        for key, text, highlight in modes:
+            b = Gtk.Button(label=text)
+            b.get_style_context().add_class("btn")
+            if highlight:
+                b.get_style_context().add_class("btn-primary")
+            b.connect("clicked", lambda _w, k=key: self.on_mode(k))
+            root.pack_start(b, False, False, 0)
+
+        adv = Gtk.Button(label="  Editor visual avanzado (2, 3 o más pantallas)")
+        adv.get_style_context().add_class("btn")
+        adv.connect("clicked", self.on_advanced)
+        root.pack_start(adv, False, False, 0)
+
+        self.connect("key-press-event", lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else None)
+        self.connect("destroy", lambda *_: Gtk.main_quit())
+        self.show_all()
+
+    def refresh_info(self) -> None:
+        for ch in self.info_box.get_children():
+            self.info_box.remove(ch)
+        connected, _ = get_outputs()
+        for c in connected:
+            tag = "Principal" if c["primary"] else ("Activa" if c["active"] else "Detectada (sin activar)")
+            row = Gtk.Label(label=f"  {c['name']}   •   {c['mode']}   ({tag})")
+            row.set_xalign(0)
+            row.get_style_context().add_class("sub")
+            self.info_box.pack_start(row, False, False, 0)
+        self.info_box.show_all()
+
+    def on_mode(self, mode: str) -> None:
+        apply_mode(mode)
+        self.refresh_info()
+
+    def on_advanced(self, _btn) -> None:
+        subprocess.Popen(["arandr"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        Gtk.main_quit()
+
+
+if __name__ == "__main__":
+    no_bar = "--no-bar" in sys.argv
+    if len(sys.argv) > 1:
+        arg = sys.argv[1]
+        if arg == "--auto":
+            apply_mode("extend-right")
+        elif arg == "--restore":
+            if os.path.exists(SAVED_SCRIPT):
+                subprocess.call(["bash", SAVED_SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                refresh_desktop(start_bar=not no_bar)
+            else:
+                apply_mode("extend-right")
+        sys.exit(0)
+
+    DisplaysWindow()
+    Gtk.main()

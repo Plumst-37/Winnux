@@ -1,0 +1,89 @@
+# Winnux-Dark Openbox Theme (Midnight Plum / macOS Dark)
+border.width: 1
+padding.width: 8
+padding.height: 7
+window.client.padding.width: 0
+window.client.padding.height: 0
+window.handle.width: 0
+
+window.active.border.color: #27272A
+window.inactive.border.color: #1F1F23
+
+window.active.title.bg: flat solid
+window.active.title.bg.color: #18181B
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #141417
+
+window.active.label.bg: parentrelative
+window.active.label.text.color: #F8FAFC
+window.inactive.label.bg: parentrelative
+window.inactive.label.text.color: #71717A
+window.label.text.justify: center
+
+# Botones tipo semáforo macOS
+window.active.button.unpressed.bg: parentrelative
+window.active.button.pressed.bg: parentrelative
+window.active.button.hover.bg: parentrelative
+window.active.button.disabled.bg: parentrelative
+window.active.button.toggled.unpressed.bg: parentrelative
+window.active.button.toggled.pressed.bg: parentrelative
+window.active.button.toggled.hover.bg: parentrelative
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.pressed.bg: parentrelative
+window.inactive.button.hover.bg: parentrelative
+window.inactive.button.disabled.bg: parentrelative
+window.inactive.button.toggled.unpressed.bg: parentrelative
+window.inactive.button.toggled.pressed.bg: parentrelative
+window.inactive.button.toggled.hover.bg: parentrelative
+
+window.active.button.close.unpressed.image.color: #ff5f56
+window.active.button.close.hover.image.color: #ff3b30
+window.active.button.close.pressed.image.color: #d9433b
+
+window.active.button.iconify.unpressed.image.color: #ffbd2e
+window.active.button.iconify.hover.image.color: #ffaa00
+window.active.button.iconify.pressed.image.color: #d69a1f
+
+window.active.button.max.unpressed.image.color: #27c93f
+window.active.button.max.hover.image.color: #1fb334
+window.active.button.max.pressed.image.color: #1a942b
+
+window.active.button.toggled.unpressed.image.color: #27c93f
+window.active.button.toggled.hover.image.color: #1fb334
+window.active.button.toggled.pressed.image.color: #1a942b
+
+window.inactive.button.unpressed.image.color: #3E3659
+window.inactive.button.hover.image.color: #7D7499
+
+# Menú contextual
+menu.border.width: 1
+menu.border.color: #27272A
+menu.overlap.x: -4
+menu.overlap.y: 0
+menu.title.bg: flat solid
+menu.title.bg.color: #18181B
+menu.title.text.color: #A1A1AA
+menu.title.text.justify: left
+menu.items.bg: flat solid
+menu.items.bg.color: #18181B
+menu.items.text.color: #F8FAFC
+menu.items.disabled.text.color: #71717A
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #E4E4E7
+menu.items.active.text.color: #18181B
+menu.separator.color: #27272A
+menu.separator.width: 1
+menu.separator.padding.width: 8
+menu.separator.padding.height: 4
+
+# OSD (Alt+Tab)
+osd.bg: flat solid
+osd.bg.color: #18181B
+osd.border.width: 1
+osd.border.color: #E4E4E7
+osd.label.bg: parentrelative
+osd.label.text.color: #F8FAFC
+osd.hilight.bg: flat solid
+osd.hilight.bg.color: #E4E4E7
+osd.unhilight.bg: flat solid
+osd.unhilight.bg.color: #27272A

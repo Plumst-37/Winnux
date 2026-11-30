@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Diálogo de registro y selección de versión de Windows para nuevos .exe en Winnux + Winnux."""
+
+import os
+import re
+import subprocess
+import sys
+import tkinter as tk
+import tkinter.font as tkfont
+
+
+def pick_font(root):
+    try:
+        available = {f.lower(): f for f in tkfont.families(root)}
+        for candidate in ("inter", "sf pro display", "noto sans", "ubuntu", "cantarell", "dejavu sans"):
+            if candidate in available:
+                return available[candidate]
+    except Exception:
+        pass
+    return "Sans"
+
+
+def find_vessel_dir():
+    for d in (
+        os.path.expanduser("~/Winnux"),
+        os.path.expanduser("~/Documentos/Juegos/Winnux"),
+        os.path.expanduser("~/Vessel"),
+        os.path.expanduser("~/Documentos/Juegos/Vessel"),
+    ):
+        if os.path.isfile(os.path.join(d, "winnux.sh")) or os.path.isfile(os.path.join(d, "vessel.sh")):
+            return d
+    return os.path.expanduser("~/Vessel")
+
+
+def get_registered_entry(vessel_dir, target_path):
+    target_real = os.path.realpath(target_path)
+    target_base = os.path.basename(target_real).lower()
+    candidates = [os.path.expanduser("~/.local/share/winnux/winapps.db")]
+    for rel in ("datos/programas.db", "datos/programas_usuario.db", "programas.db", "programas_usuario.db"):
+        candidates.append(os.path.join(vessel_dir, rel))
+    for db_path in candidates:
+        if not os.path.isfile(db_path):
+            continue
+        try:
+            with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or "|" not in line:
+                        continue
+                    parts = line.split("|")
+                    if len(parts) >= 2:
+                        ruta = parts[1].strip()
+                        if ruta == target_path or ruta == target_real or os.path.realpath(ruta) == target_real or (
+                            os.path.basename(ruta).lower() == target_base and len(parts) >= 6
+                        ):
+                            return {
+                                "name": parts[0].strip(),
+                                "winver": parts[3].strip() if len(parts) >= 4 else "win10",
+                                "category": parts[5].strip() if len(parts) >= 6 else "programa",
+                            }
+        except Exception:
+            pass
+    return None
+
+
+def is_registered(vessel_dir, target_path):
+    return get_registered_entry(vessel_dir, target_path) is not None
+
+
+def analyze_exe(vessel_dir, target_path):
+    info = {"winver": "win10", "category": "programa", "bits": "32", "api": "gdi"}
+    analyzer = os.path.join(vessel_dir, "core", "analizador_pe.py")
+    if not os.path.isfile(analyzer):
+        return info
+    try:
+        out = subprocess.check_output(["python3", analyzer, "--bash-full", target_path], text=True, stderr=subprocess.DEVNULL, timeout=5)
+        for ln in out.splitlines():
+            if ln.startswith("PE_WINVER="):
+                info["winver"] = ln.split("=", 1)[1].strip().strip('"')
+            elif ln.startswith("PE_CATEGORY="):
+                info["category"] = ln.split("=", 1)[1].strip().strip('"')
+            elif ln.startswith("PE_BITS="):
+                info["bits"] = ln.split("=", 1)[1].strip().strip('"')
+            elif ln.startswith("PE_API="):
+                info["api"] = ln.split("=", 1)[1].strip().strip('"')
+    except Exception:
+        pass
+    return info
+
+
+def save_to_db(vessel_dir, name, target_path, winver, category):
+    target_real = os.path.realpath(target_path)
+    target_base = os.path.basename(target_real).lower()
+    entry = f"{name}|{target_path}|compartido|{winver}|off|{category}\n"
+    db_targets = [os.path.expanduser("~/.local/share/winnux/winapps.db")]
+    if os.path.isdir(vessel_dir):
+        datos_dir = os.path.join(vessel_dir, "datos")
+        os.makedirs(datos_dir, exist_ok=True)
+        db_targets.extend([
+            os.path.join(vessel_dir, "datos/programas.db"),
+            os.path.join(vessel_dir, "datos/programas_usuario.db"),
+        ])
+    for db_path in db_targets:
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        lines = []
+        if os.path.isfile(db_path):
+            with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
+                for l in f:
+                    if not l.strip():
+                        continue
+                    parts = l.strip().split("|")
+                    ruta = parts[1].strip() if len(parts) >= 2 else ""
+                    if ruta == target_path or ruta == target_real or (ruta and os.path.basename(ruta).lower() == target_base):
+                        continue
+                    lines.append(l if l.endswith("\n") else l + "\n")
+        lines.append(entry)
+        with open(db_path, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+
+
+def main():
+    args = sys.argv[1:]
+    reconfigure = False
+    error_code = ""
+    target_arg = ""
+    i = 0
+    while i < len(args):
+        if args[i] in ("--reconfigure", "-r"):
+            reconfigure = True
+        elif args[i] == "--error-code" and i + 1 < len(args):
+            error_code = args[i + 1].strip()
+            i += 1
+        elif not target_arg:
+            target_arg = args[i]
+        i += 1
+
+    if not target_arg:
+        sys.exit(1)
+    target_path = os.path.realpath(target_arg)
+    if not os.path.exists(target_path) or not os.environ.get("DISPLAY"):
+        sys.exit(0)
+
+    vessel_dir = find_vessel_dir()
+    existing = get_registered_entry(vessel_dir, target_path)
+    if existing and not reconfigure:
+        sys.exit(0)
+
+    info = analyze_exe(vessel_dir, target_path)
+    base_name = os.path.splitext(os.path.basename(target_path))[0]
+    clean_name = existing["name"] if (existing and existing["name"]) else re.sub(r"[_]+", " ", base_name).strip()
+    default_winver = existing["winver"] if (existing and existing["winver"] in ("win10", "win7", "winxp")) else info["winver"]
+    default_cat = existing["category"] if (existing and existing["category"] in ("programa", "juego")) else info["category"]
+
+    root = tk.Tk()
+    root.title("Winnux — Cambiar Versión de Windows" if reconfigure else "Winnux — Compatibilidad Windows")
+    root.resizable(False, False)
+    root.attributes("-topmost", True)
+    try:
+        root.attributes("-alpha", 0.97)
+    except Exception:
+        pass
+
+    font_family = pick_font(root)
+    w, h = 470, (400 if error_code else 355)
+    sw = root.winfo_screenwidth()
+    sh = root.winfo_screenheight()
+    root.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
+
+    bg = "#151024"
+    card = "#1E1733"
+    fg = "#F5F3FF"
+    sub = "#C084FC"
+    accent = "#8B5CF6"
+    root.configure(bg=bg, highlightbackground=accent, highlightthickness=1)
+
+    header_txt = "Cambiar Versión de Windows" if reconfigure else "Ejecutable Windows Detectado"
+    tk.Label(root, text=header_txt, font=(font_family, 13, "bold"), fg=fg, bg=bg).pack(pady=(16, 2))
+    det_txt = f"Detectado: {'Juego 3D' if info['category'] == 'juego' else 'Programa'} ({info['bits']}-bit · {info['api'].upper()})"
+    tk.Label(root, text=det_txt, font=(font_family, 9), fg="#A79AC8", bg=bg).pack(pady=(0, 10))
+
+    if error_code:
+        err_box = tk.Frame(root, bg="#36182C", padx=12, pady=8, highlightbackground="#F43F5E", highlightthickness=1)
+        err_box.pack(fill="x", padx=20, pady=(0, 10))
+        tk.Label(
+            err_box,
+            text=f"No se pudo abrir correctamente ({error_code}). Prueba otra versión de Windows o modo.",
+            font=(font_family, 9, "bold"), fg="#FDA4AF", bg="#36182C", wraplength=410, justify="left"
+        ).pack(anchor="w")
+
+    frm = tk.Frame(root, bg=card, padx=16, pady=14, highlightbackground="#342857", highlightthickness=1)
+    frm.pack(fill="x", padx=20)
+
+    tk.Label(frm, text="Nombre de la aplicación:", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
+    name_var = tk.StringVar(value=clean_name)
+    name_entry = tk.Entry(frm, textvariable=name_var, font=(font_family, 10), bg="#282042", fg=fg, insertbackground=fg, relief="flat", bd=0)
+    name_entry.pack(fill="x", pady=(4, 12), ipady=6, ipadx=6)
+
+    tk.Label(frm, text="¿Con qué versión de Windows quieres iniciar?", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
+    winver_var = tk.StringVar(value=default_winver if default_winver in ("win10", "win7", "winxp") else "win10")
+    wv_frame = tk.Frame(frm, bg=card)
+    wv_frame.pack(fill="x", pady=(5, 12))
+    for label, val in (("Windows 10", "win10"), ("Windows 7", "win7"), ("Windows XP", "winxp")):
+        tk.Radiobutton(
+            wv_frame, text=label, variable=winver_var, value=val,
+            bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+            font=(font_family, 9)
+        ).pack(side="left", padx=(0, 14))
+
+    tk.Label(frm, text="Modo de compatibilidad:", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
+    cat_var = tk.StringVar(value=default_cat if default_cat in ("programa", "juego") else "programa")
+    cat_frame = tk.Frame(frm, bg=card)
+    cat_frame.pack(fill="x", pady=(5, 2))
+    for label, val in (("Programa (Escritorio)", "programa"), ("Juego 3D (Vulkan / DXVK)", "juego")):
+        tk.Radiobutton(
+            cat_frame, text=label, variable=cat_var, value=val,
+            bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+            font=(font_family, 9)
+        ).pack(side="left", padx=(0, 12))
+
+    result = {"ok": False}
+
+    def on_accept(event=None):
+        final_name = name_var.get().strip() or clean_name
+        save_to_db(vessel_dir, final_name, target_path, winver_var.get(), cat_var.get())
+        result["ok"] = True
+        root.destroy()
+
+    def on_cancel(event=None):
+        root.destroy()
+
+    btn_frame = tk.Frame(root, bg=bg)
+    btn_frame.pack(pady=16)
+    tk.Button(
+        btn_frame, text="Guardar e Iniciar", command=on_accept,
+        bg=accent, fg="#FFFFFF", activebackground="#A855F7", activeforeground="#FFFFFF",
+        font=(font_family, 10, "bold"), relief="flat", padx=18, pady=6, cursor="hand2"
+    ).pack(side="left", padx=6)
+    tk.Button(
+        btn_frame, text="Cancelar", command=on_cancel,
+        bg="#261E3D", fg="#D8CCF0", activebackground="#332852", activeforeground="#FFFFFF",
+        font=(font_family, 10), relief="flat", padx=16, pady=6, cursor="hand2"
+    ).pack(side="left", padx=6)
+
+    root.bind("<Return>", on_accept)
+    root.bind("<Escape>", on_cancel)
+    root.protocol("WM_DELETE_WINDOW", on_cancel)
+    root.mainloop()
+
+    sys.exit(0 if result["ok"] else 2)
+
+
+if __name__ == "__main__":
+    main()

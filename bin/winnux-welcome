@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Pantalla de bienvenida a pantalla completa estilo macOS/premium para Winnux."""
+import datetime
+import getpass
+import math
+import time
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+
+def ease_out_cubic(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    return 1.0 - (1.0 - t) ** 3
+
+
+def get_greeting() -> str:
+    hour = datetime.datetime.now().hour
+    if 5 <= hour < 12:
+        return "Buenos días"
+    if 12 <= hour < 20:
+        return "Buenas tardes"
+    return "Buenas noches"
+
+
+class WelcomeSplash(Gtk.Window):
+    def __init__(self) -> None:
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_type_hint(Gdk.WindowTypeHint.SPLASHSCREEN)
+        self.set_app_paintable(True)
+
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.set_visual(visual)
+
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        geom = monitor.get_geometry()
+        self.width = geom.width
+        self.height = geom.height
+        self.set_default_size(self.width, self.height)
+        self.resize(self.width, self.height)
+        self.move(geom.x, geom.y)
+
+        self.connect("realize", self.on_realize)
+
+        self.start_time = time.monotonic()
+        self.total_duration = 2.6
+        self.user = getpass.getuser().capitalize()
+        self.greeting = f"{get_greeting()}, {self.user}"
+
+        self.drawing = Gtk.DrawingArea()
+        self.drawing.connect("draw", self.on_draw)
+        self.add(self.drawing)
+
+        self.connect("key-press-event", lambda *_: Gtk.main_quit())
+        self.connect("button-press-event", lambda *_: Gtk.main_quit())
+        self.connect("destroy", lambda *_: Gtk.main_quit())
+
+        GLib.timeout_add(16, self.on_tick)
+        self.show_all()
+
+    def on_realize(self, _widget: Gtk.Widget) -> None:
+        gdk_win = self.get_window()
+        if gdk_win:
+            gdk_win.set_override_redirect(True)
+            gdk_win.raise_()
+
+    def on_tick(self) -> bool:
+        elapsed = time.monotonic() - self.start_time
+        if elapsed >= self.total_duration:
+            Gtk.main_quit()
+            return False
+        self.drawing.queue_draw()
+        return True
+
+    def on_draw(self, _widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        w, h = float(self.width), float(self.height)
+        cx, cy = w / 2.0, h / 2.0 - 18.0
+        elapsed = time.monotonic() - self.start_time
+
+        # Fade in / out con curva ease-out cúbica
+        if elapsed < 0.45:
+            alpha = ease_out_cubic(elapsed / 0.45)
+        elif elapsed > self.total_duration - 0.45:
+            alpha = ease_out_cubic(max(0.0, (self.total_duration - elapsed) / 0.45))
+        else:
+            alpha = 1.0
+
+        # Fondo radial Space Gray / Grafito profundo
+        pat = cairo.RadialGradient(cx, cy - 20, 20, cx, cy, max(w, h) * 0.65)
+        pat.add_color_stop_rgba(0.0, 0.145, 0.145, 0.165, alpha)
+        pat.add_color_stop_rgba(0.55, 0.085, 0.085, 0.098, alpha)
+        pat.add_color_stop_rgba(1.0, 0.045, 0.045, 0.052, alpha)
+        cr.set_source(pat)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+
+        # Halo sutil titanio detrás del emblema
+        glow_r = 95.0 + 8.0 * math.sin(elapsed * 3.0)
+        glow = cairo.RadialGradient(cx, cy - 44, 6, cx, cy - 44, glow_r)
+        glow.add_color_stop_rgba(0.0, 0.85, 0.87, 0.92, 0.18 * alpha)
+        glow.add_color_stop_rgba(1.0, 0.85, 0.87, 0.92, 0.0)
+        cr.set_source(glow)
+        cr.arc(cx, cy - 44, glow_r, 0, 2 * math.pi)
+        cr.fill()
+
+        # Aro exterior elegante
+        ring_y = cy - 44
+        cr.set_line_width(2.5)
+        cr.set_source_rgba(0.75, 0.78, 0.84, 0.25 * alpha)
+        cr.arc(cx, ring_y, 30.0, 0, 2 * math.pi)
+        cr.stroke()
+
+        # Arco giratorio suave
+        angle = elapsed * 3.0
+        cr.set_line_width(3.0)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_source_rgba(0.95, 0.96, 0.98, 0.92 * alpha)
+        cr.arc(cx, ring_y, 30.0, angle, angle + math.pi * 0.9)
+        cr.stroke()
+
+        # Núcleo luminoso
+        cr.set_source_rgba(0.98, 0.98, 0.99, alpha)
+        cr.arc(cx, ring_y, 6.0, 0, 2 * math.pi)
+        cr.fill()
+
+        # Saludo principal
+        cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(28)
+        ext = cr.text_extents(self.greeting)
+        cr.set_source_rgba(0.97, 0.98, 0.99, alpha)
+        cr.move_to(cx - ext.width / 2.0, cy + 32)
+        cr.show_text(self.greeting)
+
+        # Subtítulo Winnux
+        sub = "Bienvenido a Winnux"
+        cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(14.5)
+        ext2 = cr.text_extents(sub)
+        cr.set_source_rgba(0.63, 0.63, 0.67, 0.95 * alpha)
+        cr.move_to(cx - ext2.width / 2.0, cy + 62)
+        cr.show_text(sub)
+
+        # Barra de progreso minimalista abajo
+        bar_w, bar_h = 140.0, 3.5
+        bar_x, bar_y = cx - bar_w / 2.0, cy + 88
+        progress = ease_out_cubic(min(1.0, elapsed / (self.total_duration - 0.35)))
+
+        cr.set_source_rgba(0.22, 0.22, 0.25, 0.7 * alpha)
+        cr.rectangle(bar_x, bar_y, bar_w, bar_h)
+        cr.fill()
+
+        cr.set_source_rgba(0.96, 0.97, 0.98, 0.95 * alpha)
+        cr.rectangle(bar_x, bar_y, bar_w * progress, bar_h)
+        cr.fill()
+
+        return False
+
+
+if __name__ == "__main__":
+    WelcomeSplash()
+    Gtk.main()

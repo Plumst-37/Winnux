@@ -19,7 +19,7 @@
     <primaryMonitor>1</primaryMonitor>
   </placement>
   <theme>
-    <name>Luma-Dark</name>
+    <name>Winnux-Dark</name>
     <titleLayout>CIML</titleLayout>
     <keepBorder>yes</keepBorder>
     <animateIconify>yes</animateIconify>
@@ -98,31 +98,31 @@
     <chainQuitKey>C-g</chainQuitKey>
     <!-- Spotlight, Launchpad, Control Center y Ventanas -->
     <keybind key="W-space">
-      <action name="Execute"><command>luma-spotlight</command></action>
+      <action name="Execute"><command>winnux-spotlight</command></action>
     </keybind>
     <keybind key="A-space">
-      <action name="Execute"><command>luma-spotlight</command></action>
+      <action name="Execute"><command>winnux-spotlight</command></action>
     </keybind>
     <keybind key="W-a">
-      <action name="Execute"><command>luma-launchpad</command></action>
+      <action name="Execute"><command>winnux-launchpad</command></action>
     </keybind>
     <keybind key="A-F1">
-      <action name="Execute"><command>luma-launchpad</command></action>
+      <action name="Execute"><command>winnux-launchpad</command></action>
     </keybind>
     <keybind key="W-x">
-      <action name="Execute"><command>luma-control</command></action>
+      <action name="Execute"><command>winnux-control</command></action>
     </keybind>
     <keybind key="W-p">
-      <action name="Execute"><command>luma-displays</command></action>
+      <action name="Execute"><command>winnux-displays</command></action>
     </keybind>
     <keybind key="W-v">
-      <action name="Execute"><command>luma-clipboard</command></action>
+      <action name="Execute"><command>winnux-clipboard</command></action>
     </keybind>
     <keybind key="W-F1">
-      <action name="Execute"><command>luma-help</command></action>
+      <action name="Execute"><command>winnux-help</command></action>
     </keybind>
     <keybind key="W-Tab">
-      <action name="Execute"><command>luma-windows</command></action>
+      <action name="Execute"><command>winnux-windows</command></action>
     </keybind>
     <keybind key="W-S-m">
       <action name="Execute"><command>xfce4-taskmanager</command></action>
@@ -135,36 +135,36 @@
       <action name="Execute"><command>nemo</command></action>
     </keybind>
     <keybind key="W-l">
-      <action name="Execute"><command>i3lock -i ~/.config/lumade/wallpapers/luma-dark.png -c 0D0B14 -f</command></action>
+      <action name="Execute"><command>i3lock -i ~/.config/winnux/wallpapers/winnux-dark.png -c 0D0B14 -f</command></action>
     </keybind>
     <keybind key="W-Escape">
-      <action name="Execute"><command>luma-power</command></action>
+      <action name="Execute"><command>winnux-power</command></action>
     </keybind>
     <!-- Capturas estilo macOS -->
     <keybind key="Print">
-      <action name="Execute"><command>luma-screenshot full</command></action>
+      <action name="Execute"><command>winnux-screenshot full</command></action>
     </keybind>
     <keybind key="W-S-3">
-      <action name="Execute"><command>luma-screenshot full</command></action>
+      <action name="Execute"><command>winnux-screenshot full</command></action>
     </keybind>
     <keybind key="W-S-4">
-      <action name="Execute"><command>luma-screenshot area</command></action>
+      <action name="Execute"><command>winnux-screenshot area</command></action>
     </keybind>
     <keybind key="W-A-s">
-      <action name="Execute"><command>luma-screenshot area</command></action>
+      <action name="Execute"><command>winnux-screenshot area</command></action>
     </keybind>
     <keybind key="W-S-s">
-      <action name="Execute"><command>luma-screenshot area</command></action>
+      <action name="Execute"><command>winnux-screenshot area</command></action>
     </keybind>
     <!-- Gestión de ventanas y atajos estilo Windows -->
     <keybind key="W-d">
       <action name="ToggleShowDesktop"/>
     </keybind>
     <keybind key="W-r">
-      <action name="Execute"><command>luma-spotlight</command></action>
+      <action name="Execute"><command>winnux-spotlight</command></action>
     </keybind>
     <keybind key="W-i">
-      <action name="Execute"><command>luma-settings</command></action>
+      <action name="Execute"><command>winnux-settings</command></action>
     </keybind>
     <keybind key="C-S-Escape">
       <action name="Execute"><command>xfce4-taskmanager</command></action>

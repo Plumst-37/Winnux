@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Lanzador estilo Spotlight para Winnux
+CONFIG_DIR="${HOME}/.config/winnux"
+
+exec rofi \
+    -show drun \
+    -drun-use-desktop-cache \
+    -modi "drun,window,run" \
+    -show-icons \
+    -theme "${CONFIG_DIR}/rofi/spotlight.rasi"

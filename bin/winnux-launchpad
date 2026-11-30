@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Launchpad estilo macOS (cuadrícula de aplicaciones) para Winnux
+CONFIG_DIR="${HOME}/.config/winnux"
+
+if pgrep -x rofi >/dev/null; then
+    pkill -x rofi
+    exit 0
+fi
+
+exec rofi \
+    -show drun \
+    -drun-use-desktop-cache \
+    -show-icons \
+    -theme "${CONFIG_DIR}/rofi/launchpad.rasi"

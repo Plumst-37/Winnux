@@ -12,11 +12,11 @@ fi
 
 # Soporte de instalación en 1 línea (curl -fsSL ... | bash)
 if [ -z "$SCRIPT_DIR" ] || [ ! -d "${SCRIPT_DIR}/config" ] || [ ! -d "${SCRIPT_DIR}/bin" ]; then
-    SRC_DIR="${HOME}/.local/share/lumade-src"
+    SRC_DIR="${HOME}/.local/share/winnux-src"
     echo -e "\033[1;35m╔══════════════════════════════════════════════════════════╗\033[0m"
-    echo -e "\033[1;35m║\033[0m   \033[1;37m✨ LumaDE — Instalador Universal Multi-Distro ✨\033[0m      \033[1;35m║\033[0m"
+    echo -e "\033[1;35m║\033[0m   \033[1;37m✨ Winnux — Instalador Universal Multi-Distro ✨\033[0m      \033[1;35m║\033[0m"
     echo -e "\033[1;35m╚══════════════════════════════════════════════════════════╝\033[0m"
-    echo "[+] Descargando LumaDE en ${SRC_DIR}..."
+    echo "[+] Descargando Winnux en ${SRC_DIR}..."
 
     if ! command -v git >/dev/null 2>&1 && ! command -v curl >/dev/null 2>&1; then
         if command -v apt-get >/dev/null 2>&1; then
@@ -41,7 +41,7 @@ if [ -z "$SCRIPT_DIR" ] || [ ! -d "${SCRIPT_DIR}/config" ] || [ ! -d "${SCRIPT_D
         mkdir -p "$SRC_DIR"
         wget -qO- "$TAR_URL" | tar -xz -C "$SRC_DIR" --strip-components=1
     else
-        echo "[✗] Error: se requiere git, curl o wget para descargar LumaDE."
+        echo "[✗] Error: se requiere git, curl o wget para descargar Winnux."
         exit 1
     fi
 
@@ -49,12 +49,12 @@ if [ -z "$SCRIPT_DIR" ] || [ ! -d "${SCRIPT_DIR}/config" ] || [ ! -d "${SCRIPT_D
     exec bash "${SRC_DIR}/install.sh" "$@"
 fi
 
-CONFIG_DEST="${HOME}/.config/lumade"
+CONFIG_DEST="${HOME}/.config/winnux"
 THEME_DEST="${HOME}/.themes"
 BIN_DEST="${HOME}/.local/bin"
 
 echo -e "\033[1;35m╔══════════════════════════════════════════════════════════╗\033[0m"
-echo -e "\033[1;35m║\033[0m        \033[1;37m✨ Instalador Multi-Distro de LumaDE ✨\033[0m          \033[1;35m║\033[0m"
+echo -e "\033[1;35m║\033[0m        \033[1;37m✨ Instalador Multi-Distro de Winnux ✨\033[0m          \033[1;35m║\033[0m"
 echo -e "\033[1;35m╚══════════════════════════════════════════════════════════╝\033[0m"
 
 # 1. Detectar distribución (/etc/os-release) e instalar dependencias
@@ -68,7 +68,7 @@ detect_distro() {
     fi
 }
 
-install_lumade_packages() {
+install_winnux_packages() {
     local distro_info
     distro_info="$(detect_distro)"
 
@@ -162,7 +162,7 @@ install_lumade_packages() {
     fi
 }
 
-install_lumade_packages
+install_winnux_packages
 
 # Verificar dependencias esenciales antes de instalar archivos
 for req in openbox polybar rofi nemo python3; do
@@ -173,7 +173,7 @@ for req in openbox polybar rofi nemo python3; do
 done
 
 # Respaldo automático de configuraciones previas
-BACKUP_DIR="${HOME}/.config/lumade-backup-$(date +%F_%H%M%S)"
+BACKUP_DIR="${HOME}/.config/winnux-backup-$(date +%F_%H%M%S)"
 if [ -d "${CONFIG_DEST}" ] || [ -f "${HOME}/.config/gtk-3.0/gtk.css" ]; then
     mkdir -p "$BACKUP_DIR"
     cp -a "${CONFIG_DEST}" "$BACKUP_DIR/" 2>/dev/null || true
@@ -212,7 +212,7 @@ EOF
 fi
 
 # Temas Openbox (asegurar iconos XBM de semáforo)
-for t in Luma-Dark Luma-Light; do
+for t in Winnux-Dark Winnux-Light; do
     cp -r "${SCRIPT_DIR}/themes/${t}" "${THEME_DEST}/"
     for icon in iconify.xbm max.xbm max_toggled.xbm; do
         cp "${THEME_DEST}/${t}/openbox-3/close.xbm" "${THEME_DEST}/${t}/openbox-3/${icon}"
@@ -232,13 +232,13 @@ fi
 
 # Configurar Nemo como gestor de archivos por defecto con estilo limpio macOS
 xdg-mime default nemo.desktop inode/directory application/x-gnome-saved-search 2>/dev/null || true
-# Tema Plank estilo cristal morado (Luma-Glass)
+# Tema Plank estilo cristal morado (Winnux-Glass)
 PLANK_THEMES="${HOME}/.local/share/plank/themes"
 mkdir -p "${PLANK_THEMES}"
-cp -r "${SCRIPT_DIR}/themes/plank/Luma-Glass" "${PLANK_THEMES}/"
+cp -r "${SCRIPT_DIR}/themes/plank/Winnux-Glass" "${PLANK_THEMES}/"
 
 if command -v gsettings >/dev/null 2>&1; then
-    gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ theme 'Luma-Glass' 2>/dev/null || true
+    gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ theme 'Winnux-Glass' 2>/dev/null || true
     gsettings set org.nemo.preferences start-with-menu-bar false 2>/dev/null || true
     gsettings set org.nemo.preferences start-with-sidebar true 2>/dev/null || true
     gsettings set org.nemo.preferences show-location-entry false 2>/dev/null || true
@@ -253,83 +253,83 @@ fi
 APP_DIR="${HOME}/.local/share/applications"
 mkdir -p "${APP_DIR}"
 
-cat > "${APP_DIR}/luma-launchpad.desktop" <<EOF
+cat > "${APP_DIR}/winnux-launchpad.desktop" <<EOF
 [Desktop Entry]
 Name=Launchpad
 Comment=Todas las aplicaciones
-Exec=luma-launchpad
+Exec=winnux-launchpad
 Icon=view-app-grid-symbolic
 Terminal=false
 Type=Application
 Categories=System;
-OnlyShowIn=LumaDE;
+OnlyShowIn=Winnux;
 EOF
 
-cat > "${APP_DIR}/luma-control.desktop" <<EOF
+cat > "${APP_DIR}/winnux-control.desktop" <<EOF
 [Desktop Entry]
 Name=Centro de Control
-Comment=Ajustes rápidos de LumaDE
-Exec=luma-control
+Comment=Ajustes rápidos de Winnux
+Exec=winnux-control
 Icon=preferences-system
 Terminal=false
 Type=Application
 Categories=Settings;
-OnlyShowIn=LumaDE;
+OnlyShowIn=Winnux;
 EOF
 
-cat > "${APP_DIR}/luma-settings.desktop" <<EOF
+cat > "${APP_DIR}/winnux-settings.desktop" <<EOF
 [Desktop Entry]
 Name=Configuración
-Comment=Configuración completa del sistema LumaDE × Winnux
-Exec=luma-settings
+Comment=Configuración completa del sistema Winnux
+Exec=winnux-settings
 Icon=preferences-system
 Terminal=false
 Type=Application
 Categories=Settings;System;
-OnlyShowIn=LumaDE;
+OnlyShowIn=Winnux;
 EOF
 
-cat > "${APP_DIR}/luma-displays.desktop" <<EOF
+cat > "${APP_DIR}/winnux-displays.desktop" <<EOF
 [Desktop Entry]
 Name=Pantallas y Monitores
 Comment=Configurar doble pantalla y monitores
-Exec=luma-displays
+Exec=winnux-displays
 Icon=preferences-desktop-display
 Terminal=false
 Type=Application
 Categories=Settings;
-OnlyShowIn=LumaDE;
+OnlyShowIn=Winnux;
 EOF
 
-rm -f "${APP_DIR}/luma-vessel-exe.desktop" 2>/dev/null || true
-cat > "${APP_DIR}/luma-winnux-exe.desktop" <<EOF
+rm -f "${APP_DIR}/winnux-vessel-exe.desktop" 2>/dev/null || true
+cat > "${APP_DIR}/winnux-winnux-exe.desktop" <<EOF
 [Desktop Entry]
 Name=Ejecutar con Winnux (Windows)
 Comment=Abre programas y juegos de Windows (.exe, .msi) con Winnux
-Exec=${BIN_DEST}/luma-win-run %f
+Exec=${BIN_DEST}/winnux-win-run %f
 Icon=wine
 Terminal=false
 Type=Application
 MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/x-ms-shortcut;application/x-bat;application/x-msdos-program;
 NoDisplay=false
-OnlyShowIn=LumaDE;
+OnlyShowIn=Winnux;
 EOF
 
-# Registrar asociación .exe/.msi/.bat/.lnk exclusivamente para LumaDE (sin afectar otros escritorios)
-LUMA_MIME_LIST="${HOME}/.config/LumaDE-mimeapps.list"
+# Registrar asociación .exe/.msi/.bat/.lnk exclusivamente para Winnux (sin afectar otros escritorios)
+LUMA_MIME_LIST="${HOME}/.config/Winnux-mimeapps.list"
 mkdir -p "${HOME}/.config"
 cat > "$LUMA_MIME_LIST" <<EOF
 [Default Applications]
-application/x-ms-dos-executable=luma-winnux-exe.desktop;
-application/x-msdownload=luma-winnux-exe.desktop;
-application/x-dosexec=luma-winnux-exe.desktop;
-application/vnd.microsoft.portable-executable=luma-winnux-exe.desktop;
-application/x-msi=luma-winnux-exe.desktop;
-application/x-ms-shortcut=luma-winnux-exe.desktop;
-application/x-bat=luma-winnux-exe.desktop;
-application/x-msdos-program=luma-winnux-exe.desktop;
+application/x-ms-dos-executable=winnux-winnux-exe.desktop;
+application/x-msdownload=winnux-winnux-exe.desktop;
+application/x-dosexec=winnux-winnux-exe.desktop;
+application/vnd.microsoft.portable-executable=winnux-winnux-exe.desktop;
+application/x-msi=winnux-winnux-exe.desktop;
+application/x-ms-shortcut=winnux-winnux-exe.desktop;
+application/x-bat=winnux-winnux-exe.desktop;
+application/x-msdos-program=winnux-winnux-exe.desktop;
 EOF
-sed -i '/luma-winnux-exe\.desktop/d; /luma-vessel-exe\.desktop/d' "${HOME}/.config/mimeapps.list" "${HOME}/.local/share/applications/mimeapps.list" 2>/dev/null || true
+sed -i '/winnux-winnux-exe\.desktop/d; /winnux-vessel-exe\.desktop/d' "${HOME}/.config/mimeapps.list" "${HOME}/.local/share/applications/mimeapps.list" 2>/dev/null || true
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "${APP_DIR}" 2>/dev/null || true
 if [ ! -f "${HOME}/.config/menus/applications.menu" ] && [ ! -f "/etc/xdg/menus/applications.menu" ] && [ -f "/etc/xdg/menus/gnome-applications.menu" ]; then
     mkdir -p "${HOME}/.config/menus"
@@ -345,11 +345,11 @@ fi
 # Acción de menú contextual en Nemo: "Enviar al escritorio"
 NEMO_ACTIONS_DIR="${HOME}/.local/share/nemo/actions"
 mkdir -p "${NEMO_ACTIONS_DIR}"
-cat > "${NEMO_ACTIONS_DIR}/luma-send-to-desktop.nemo_action" <<EOF
+cat > "${NEMO_ACTIONS_DIR}/winnux-send-to-desktop.nemo_action" <<EOF
 [Nemo Action]
 Name=Enviar al escritorio
 Comment=Crea un acceso directo en el escritorio
-Exec=${BIN_DEST}/luma-send-to-desktop %F
+Exec=${BIN_DEST}/winnux-send-to-desktop %F
 Icon-Name=user-desktop
 Selection=any
 Extensions=any;
@@ -357,7 +357,7 @@ EOF
 
 PLANK_LAUNCHERS="${HOME}/.config/plank/dock1/launchers"
 mkdir -p "${PLANK_LAUNCHERS}"
-if [ ! -f "${PLANK_LAUNCHERS}/01-luma-launchpad.dockitem" ]; then
+if [ ! -f "${PLANK_LAUNCHERS}/01-winnux-launchpad.dockitem" ]; then
     rm -f "${PLANK_LAUNCHERS}"/*.dockitem
     add_dock_item() {
         local prefix="$1"
@@ -366,7 +366,7 @@ if [ ! -f "${PLANK_LAUNCHERS}/01-luma-launchpad.dockitem" ]; then
         name="$(basename "$desktop_path")"
         [ -f "$desktop_path" ] && printf "[PlankDockItemPreferences]\nLauncher=file://%s\n" "$desktop_path" > "${PLANK_LAUNCHERS}/${prefix}-${name%.desktop}.dockitem"
     }
-    add_dock_item "01" "${APP_DIR}/luma-launchpad.desktop"
+    add_dock_item "01" "${APP_DIR}/winnux-launchpad.desktop"
     add_dock_item "02" "/usr/share/applications/nemo.desktop"
     for browser in brave-browser.desktop google-chrome.desktop chromium.desktop firefox.desktop firefox-esr.desktop; do
         if [ -f "/usr/share/applications/${browser}" ]; then
@@ -377,13 +377,13 @@ if [ ! -f "${PLANK_LAUNCHERS}/01-luma-launchpad.dockitem" ]; then
     add_dock_item "04" "/usr/share/applications/xfce4-terminal.desktop"
 fi
 
-# Tema Plank estilo cristal morado (Luma-Glass)
+# Tema Plank estilo cristal morado (Winnux-Glass)
 PLANK_THEMES="${HOME}/.local/share/plank/themes"
 mkdir -p "${PLANK_THEMES}"
-cp -r "${SCRIPT_DIR}/themes/plank/Luma-Glass" "${PLANK_THEMES}/"
+cp -r "${SCRIPT_DIR}/themes/plank/Winnux-Glass" "${PLANK_THEMES}/"
 
 if command -v gsettings >/dev/null 2>&1; then
-    gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ theme 'Luma-Glass' 2>/dev/null || true
+    gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ theme 'Winnux-Glass' 2>/dev/null || true
     gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ position 'bottom' 2>/dev/null || true
     gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ alignment 'center' 2>/dev/null || true
     gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ icon-size 44 2>/dev/null || true
@@ -403,22 +403,22 @@ fi
 # 4. Instalar comandos y sesión
 echo "[4/5] Instalando scripts en ${BIN_DEST} y sesión del sistema..."
 find "${SCRIPT_DIR}/bin" -maxdepth 1 -type f -exec cp {} "${BIN_DEST}/" \;
-chmod +x "${BIN_DEST}/luma-"*
+chmod +x "${BIN_DEST}/winnux-"*
 
 # Añadir ~/.local/bin al PATH si hace falta y también enlazar todos los comandos en /usr/local/bin
 sudo mkdir -p /usr/local/bin /usr/share/xsessions
-sudo cp "${SCRIPT_DIR}/session/luma-session" /usr/local/bin/luma-session
-sudo chmod +x /usr/local/bin/luma-session
+sudo cp "${SCRIPT_DIR}/session/winnux-session" /usr/local/bin/winnux-session
+sudo chmod +x /usr/local/bin/winnux-session
 sudo find "${SCRIPT_DIR}/bin" -maxdepth 1 -type f -exec cp -f {} /usr/local/bin/ \;
-sudo chmod +x /usr/local/bin/luma-* 2>/dev/null || true
+sudo chmod +x /usr/local/bin/winnux-* 2>/dev/null || true
 
-sudo cp "${SCRIPT_DIR}/session/lumade.desktop" /usr/share/xsessions/lumade.desktop
+sudo cp "${SCRIPT_DIR}/session/winnux.desktop" /usr/share/xsessions/winnux.desktop
 
 # No modificar GRUB ni SDDM del sistema operativo anfitrión para evitar bloqueos de arranque.
-# Si una versión anterior dejó /etc/sddm.conf.d/99-lumade.conf, limpiarlo de forma segura.
-if [ -f /etc/sddm.conf.d/99-lumade.conf ] && grep -q "Luma-Login" /etc/sddm.conf.d/99-lumade.conf 2>/dev/null; then
-    sudo rm -f /etc/sddm.conf.d/99-lumade.conf 2>/dev/null || true
+# Si una versión anterior dejó /etc/sddm.conf.d/99-winnux.conf, limpiarlo de forma segura.
+if [ -f /etc/sddm.conf.d/99-winnux.conf ] && grep -q "Winnux-Login" /etc/sddm.conf.d/99-winnux.conf 2>/dev/null; then
+    sudo rm -f /etc/sddm.conf.d/99-winnux.conf 2>/dev/null || true
 fi
 
-echo "[5/5] ¡LumaDE × Winnux instalado correctamente!"
-echo "Cierra sesión y elige 'LumaDE' en tu pantalla de inicio de sesión."
+echo "[5/5] ¡Winnux instalado correctamente!"
+echo "Cierra sesión y elige 'Winnux' en tu pantalla de inicio de sesión."

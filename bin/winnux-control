@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""Centro de Acción QML (PySide6) transparente y residente para Winnux."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+
+PID_FILE = "/tmp/winnux-control.pid"
+
+if __name__ == "__main__" and "--daemon" not in sys.argv:
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r", encoding="utf-8") as f:
+                old_pid = int(f.read().strip())
+            os.kill(old_pid, signal.SIGUSR1)
+            sys.exit(0)
+        except (OSError, ValueError):
+            pass
+
+from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtQuick import QQuickView
+
+CONFIG_DIR = os.path.expanduser("~/.config/winnux")
+STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
+QML_FILE = os.path.join(CONFIG_DIR, "qml", "ControlCenter.qml")
+
+
+def send_toggle_if_running(daemon_mode: bool) -> None:
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r", encoding="utf-8") as f:
+                old_pid = int(f.read().strip())
+            if not daemon_mode:
+                os.kill(old_pid, signal.SIGUSR1)
+            sys.exit(0)
+        except (OSError, ValueError):
+            pass
+    with open(PID_FILE, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+
+
+def cleanup_pid() -> None:
+    if os.path.exists(PID_FILE):
+        try:
+            os.remove(PID_FILE)
+        except OSError:
+            pass
+
+
+def run_out(cmd: list[str], env_extra: dict[str, str] | None = None) -> str:
+    try:
+        env = {**os.environ, **(env_extra or {})}
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, env=env).strip()
+    except Exception:
+        return ""
+
+
+def read_state() -> dict[str, str]:
+    state = {"THEME": "dark", "EFFECTS": "auto", "NIGHT": "off"}
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                if "=" in line:
+                    k, v = line.strip().split("=", 1)
+                    state[k] = v.strip().strip('"').strip("'")
+    return state
+
+
+def write_state(state: dict[str, str]) -> None:
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        for k, v in state.items():
+            f.write(f'{k}="{v}"\n')
+
+
+class ControlBackend(QObject):
+    changed = Signal()
+    panelOpened = Signal()
+
+    def __init__(self, view: QQuickView) -> None:
+        super().__init__()
+        self._view = view
+        self._state = read_state()
+        self._wifi_on = True
+        self._wifi_sub = "Cargando..."
+        self._bt_on = False
+        self._bt_sub = "..."
+        self._air_on = False
+        self._night_on = self._state.get("NIGHT", "off") == "on"
+        self._volume = self._read_volume()
+        self._muted = "yes" in run_out(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
+        bri = self._read_brightness()
+        self._has_brightness = bri is not None
+        self._brightness = bri if bri is not None else 80
+        self._battery_text = self._read_battery()
+        self._power_profile = "balanced"
+        self._wifi_list: list[dict] = []
+        self._wifi_status = ""
+        self._bt_list: list[dict] = []
+        self._notifications: list[dict] = []
+
+        threading.Thread(target=self._load_initial, daemon=True).start()
+
+    @Property(bool, notify=changed)
+    def wifiOn(self) -> bool:
+        return self._wifi_on
+
+    @Property(str, notify=changed)
+    def wifiSub(self) -> str:
+        return self._wifi_sub
+
+    @Property(bool, notify=changed)
+    def btOn(self) -> bool:
+        return self._bt_on
+
+    @Property(str, notify=changed)
+    def btSub(self) -> str:
+        return self._bt_sub
+
+    @Property(bool, notify=changed)
+    def airOn(self) -> bool:
+        return self._air_on
+
+    @Property(bool, notify=changed)
+    def nightOn(self) -> bool:
+        return self._night_on
+
+    @Property(int, notify=changed)
+    def volume(self) -> int:
+        return self._volume
+
+    @Property(bool, notify=changed)
+    def muted(self) -> bool:
+        return self._muted
+
+    @Property(int, notify=changed)
+    def brightness(self) -> int:
+        return self._brightness
+
+    @Property(bool, notify=changed)
+    def hasBrightness(self) -> bool:
+        return self._has_brightness
+
+    @Property(str, notify=changed)
+    def batteryText(self) -> str:
+        return self._battery_text
+
+    @Property(str, notify=changed)
+    def powerProfile(self) -> str:
+        return self._power_profile
+
+    @Property("QVariantList", notify=changed)
+    def wifiList(self) -> list[dict]:
+        return self._wifi_list
+
+    @Property(str, notify=changed)
+    def wifiStatus(self) -> str:
+        return self._wifi_status
+
+    @Property("QVariantList", notify=changed)
+    def btList(self) -> list[dict]:
+        return self._bt_list
+
+    @Property("QVariantList", notify=changed)
+    def notifications(self) -> list[dict]:
+        return self._notifications
+
+    def _read_volume(self) -> int:
+        out = run_out(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+        for tok in out.split():
+            if tok.endswith("%"):
+                try:
+                    return max(0, min(100, int(tok[:-1])))
+                except ValueError:
+                    pass
+        return 40
+
+    def _read_brightness(self) -> int | None:
+        try:
+            for d in os.listdir("/sys/class/backlight"):
+                base = os.path.join("/sys/class/backlight", d)
+                with open(os.path.join(base, "brightness"), "r", encoding="utf-8") as f1, open(
+                    os.path.join(base, "max_brightness"), "r", encoding="utf-8"
+                ) as f2:
+                    cur, mx = int(f1.read().strip()), int(f2.read().strip())
+                    if mx > 0:
+                        return max(5, min(100, round(cur * 100 / mx)))
+        except Exception:
+            pass
+        return None
+
+    def _read_battery(self) -> str:
+        try:
+            for d in sorted(os.listdir("/sys/class/power_supply")):
+                if not d.startswith("BAT"):
+                    continue
+                base = os.path.join("/sys/class/power_supply", d)
+                with open(os.path.join(base, "capacity"), "r", encoding="utf-8") as f:
+                    cap = int(f.read().strip())
+                with open(os.path.join(base, "status"), "r", encoding="utf-8") as f:
+                    st = f.read().strip()
+                ic = "" if st == "Charging" else ("" if cap > 80 else ("" if cap > 50 else ("" if cap > 25 else "")))
+                return f"{ic} {cap}%"
+        except Exception:
+            pass
+        return ""
+
+    def _get_wifi_info(self) -> tuple[bool, str]:
+        enabled = run_out(["nmcli", "radio", "wifi"], {"LC_ALL": "C"}) == "enabled"
+        if not enabled:
+            return False, "Desactivado"
+        devs = run_out(["nmcli", "-t", "-f", "type,state,connection", "dev"], {"LC_ALL": "C"})
+        for line in devs.splitlines():
+            parts = line.split(":", 2)
+            if len(parts) == 3 and parts[0] == "wifi" and parts[1] == "connected":
+                return True, parts[2][:14] or "Conectado"
+        return True, "Sin conexión"
+
+    def _get_bt_info(self) -> tuple[bool, str]:
+        out = run_out(["bluetoothctl", "show"])
+        for line in out.splitlines():
+            if "Powered:" in line:
+                on = line.split(":", 1)[1].strip() == "yes"
+                return on, "Encendido" if on else "Apagado"
+        return False, "Apagado"
+
+    def _get_notifications(self) -> list[dict]:
+        raw = run_out(["dunstctl", "history"])
+        if not raw:
+            return []
+        try:
+            items = json.loads(raw).get("data", [[]])[0]
+            res = []
+            for n in items[:3]:
+                t = n.get("summary", {}).get("data", "") or n.get("appname", {}).get("data", "Aviso")
+                b = n.get("body", {}).get("data", "")
+                res.append({"title": str(t).strip(), "body": str(b).replace("\n", " ").strip()})
+            return res
+        except Exception:
+            return []
+
+    def _load_initial(self) -> None:
+        self._wifi_on, self._wifi_sub = self._get_wifi_info()
+        self._bt_on, self._bt_sub = self._get_bt_info()
+        self._air_on = (not self._wifi_on) and (not self._bt_on)
+        prof = run_out(["powerprofilesctl", "get"])
+        if prof in ("power-saver", "balanced", "performance"):
+            self._power_profile = prof
+        self._notifications = self._get_notifications()
+        self.changed.emit()
+
+    @Slot()
+    def toggleWifi(self) -> None:
+        target = "off" if self._wifi_on else "on"
+        self._wifi_on = not self._wifi_on
+        self._wifi_sub = "Activando..." if self._wifi_on else "Desactivado"
+        self.changed.emit()
+
+        def worker() -> None:
+            subprocess.call(["nmcli", "radio", "wifi", target], stderr=subprocess.DEVNULL)
+            self._wifi_on, self._wifi_sub = self._get_wifi_info()
+            self._air_on = (not self._wifi_on) and (not self._bt_on)
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def toggleBt(self) -> None:
+        target = "off" if self._bt_on else "on"
+        self._bt_on = not self._bt_on
+        self._bt_sub = "Encendido" if self._bt_on else "Apagado"
+        self.changed.emit()
+
+        def worker() -> None:
+            subprocess.call(["bluetoothctl", "power", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._bt_on, self._bt_sub = self._get_bt_info()
+            self._air_on = (not self._wifi_on) and (not self._bt_on)
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def toggleAir(self) -> None:
+        turn_on = self._air_on
+        self._air_on = not self._air_on
+        self.changed.emit()
+
+        def worker() -> None:
+            act = "on" if turn_on else "off"
+            subprocess.call(["nmcli", "radio", "all", act], stderr=subprocess.DEVNULL)
+            subprocess.call(["bluetoothctl", "power", act], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_on, self._wifi_sub = self._get_wifi_info()
+            self._bt_on, self._bt_sub = self._get_bt_info()
+            self._air_on = (not self._wifi_on) and (not self._bt_on)
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def toggleNight(self) -> None:
+        self._night_on = not self._night_on
+        if self._night_on:
+            subprocess.Popen(["redshift", "-P", "-O", "4200"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._state["NIGHT"] = "on"
+        else:
+            subprocess.Popen(["redshift", "-x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._state["NIGHT"] = "off"
+        write_state(self._state)
+        self.changed.emit()
+
+    @Slot(int)
+    def setVolume(self, val: int) -> None:
+        self._volume = val
+        subprocess.Popen(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.changed.emit()
+
+    @Slot()
+    def toggleMute(self) -> None:
+        subprocess.call(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], stderr=subprocess.DEVNULL)
+        self._muted = not self._muted
+        self.changed.emit()
+
+    @Slot(int)
+    def setBrightness(self, val: int) -> None:
+        self._brightness = val
+        subprocess.Popen(["brightnessctl", "set", f"{val}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.changed.emit()
+
+    @Slot(str)
+    def setPowerProfile(self, profile: str) -> None:
+        self._power_profile = profile
+        subprocess.Popen(["powerprofilesctl", "set", profile], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.changed.emit()
+
+    @Slot(bool)
+    def refreshWifi(self, rescan: bool) -> None:
+        if rescan:
+            self._wifi_status = "Buscando redes cercanas..."
+            self.changed.emit()
+
+        def worker() -> None:
+            self._wifi_on, self._wifi_sub = self._get_wifi_info()
+            nets: list[dict] = []
+            if self._wifi_on:
+                saved = set(run_out(["nmcli", "-t", "-f", "NAME", "connection", "show"], {"LC_ALL": "C"}).splitlines())
+                out = run_out(
+                    ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes" if rescan else "no"],
+                    {"LC_ALL": "C"},
+                )
+                seen: set[str] = set()
+                for line in out.splitlines():
+                    parts = line.split(":", 3)
+                    if len(parts) < 4:
+                        continue
+                    ssid = parts[1].strip()
+                    if not ssid or ssid in seen:
+                        continue
+                    seen.add(ssid)
+                    nets.append(
+                        {
+                            "inUse": parts[0].strip() == "*",
+                            "ssid": ssid,
+                            "signal": parts[2].strip(),
+                            "locked": bool(parts[3].strip() and parts[3].strip() != "--"),
+                            "saved": ssid in saved,
+                        }
+                    )
+                    if len(nets) >= 15:
+                        break
+            self._wifi_list = nets
+            if rescan:
+                self._wifi_status = ""
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str, str)
+    def connectWifi(self, ssid: str, password: str) -> None:
+        self._wifi_status = f"Conectando a {ssid}..."
+        self.changed.emit()
+
+        def worker() -> None:
+            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+            if password:
+                cmd.extend(["password", password])
+            rc = subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_status = f"✔ Conectado a {ssid}" if rc == 0 else f"✗ Error al conectar a {ssid}"
+            self.changed.emit()
+            if rc == 0:
+                self.refreshWifi(False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str)
+    def disconnectWifi(self, ssid: str) -> None:
+        def worker() -> None:
+            subprocess.call(["nmcli", "connection", "down", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_status = f"Desconectado de {ssid}"
+            self.refreshWifi(False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str)
+    def forgetWifi(self, ssid: str) -> None:
+        def worker() -> None:
+            subprocess.call(["nmcli", "connection", "delete", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_status = f"Red «{ssid}» olvidada"
+            self.refreshWifi(False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def refreshBt(self) -> None:
+        def worker() -> None:
+            self._bt_on, self._bt_sub = self._get_bt_info()
+            devs: list[dict] = []
+            if self._bt_on:
+                for line in run_out(["bluetoothctl", "devices", "Paired"]).splitlines():
+                    parts = line.split(" ", 2)
+                    if len(parts) == 3 and parts[0] == "Device":
+                        mac, name = parts[1], parts[2]
+                        conn = "Connected: yes" in run_out(["bluetoothctl", "info", mac])
+                        devs.append({"mac": mac, "name": name, "connected": conn})
+            self._bt_list = devs
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str, bool)
+    def toggleBtDevice(self, mac: str, connected: bool) -> None:
+        def worker() -> None:
+            act = "disconnect" if connected else "connect"
+            subprocess.call(["bluetoothctl", act, mac], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.refreshBt()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def clearNotifications(self) -> None:
+        subprocess.call(["dunstctl", "history-clear"], stderr=subprocess.DEVNULL)
+        self._notifications = []
+        self.changed.emit()
+
+    @Slot()
+    def openDisplays(self) -> None:
+        subprocess.Popen(["winnux-displays"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def openPower(self) -> None:
+        subprocess.Popen(["winnux-power"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def openWifiAdvanced(self) -> None:
+        subprocess.Popen(["nm-connection-editor"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def openBtManager(self) -> None:
+        subprocess.Popen(["blueman-manager"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def closeWindow(self) -> None:
+        self._view.hide()
+
+    def refreshAsync(self) -> None:
+        self._volume = self._read_volume()
+        self._muted = "yes" in run_out(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
+        bri = self._read_brightness()
+        if bri is not None:
+            self._brightness = bri
+        self._battery_text = self._read_battery()
+        self.changed.emit()
+        threading.Thread(target=self._load_initial, daemon=True).start()
+
+
+if __name__ == "__main__":
+    daemon_mode = "--daemon" in sys.argv
+    send_toggle_if_running(daemon_mode)
+
+    app = QGuiApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    signal.signal(signal.SIGTERM, lambda *_: (cleanup_pid(), app.quit()))
+
+    view = QQuickView()
+    view.setColor(QColor("transparent"))
+    view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+    view.setResizeMode(QQuickView.SizeViewToRootObject)
+
+    backend = ControlBackend(view)
+    view.rootContext().setContextProperty("backend", backend)
+    view.setSource(QUrl.fromLocalFile(QML_FILE))
+
+    def position_and_show() -> None:
+        screen = app.primaryScreen()
+        if screen:
+            geom = screen.availableGeometry()
+            view.setPosition(geom.x() + geom.width() - 392, geom.y() + 36)
+        backend.panelOpened.emit()
+        view.show()
+        view.requestActivate()
+        backend.refreshAsync()
+
+    def handle_sigusr1(*_args) -> None:
+        QTimer.singleShot(0, lambda: view.hide() if view.isVisible() else position_and_show())
+
+    signal.signal(signal.SIGUSR1, handle_sigusr1)
+
+    # Timer ligero para procesar señales POSIX en el loop de Qt
+    sig_timer = QTimer()
+    sig_timer.start(100)
+    sig_timer.timeout.connect(lambda: None)
+
+    view.activeChanged.connect(lambda: view.hide() if not view.isActive() else None)
+    if not daemon_mode:
+        position_and_show()
+
+    sys.exit(app.exec())

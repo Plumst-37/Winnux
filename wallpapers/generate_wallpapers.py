@@ -73,6 +73,6 @@ def generate_wallpaper(path: str, mode: str, width: int = 1280, height: int = 72
 
 if __name__ == "__main__":
     out_dir = os.path.dirname(os.path.abspath(__file__))
-    generate_wallpaper(os.path.join(out_dir, "luma-dark.png"), "dark")
-    generate_wallpaper(os.path.join(out_dir, "luma-light.png"), "light")
+    generate_wallpaper(os.path.join(out_dir, "winnux-dark.png"), "dark")
+    generate_wallpaper(os.path.join(out_dir, "winnux-light.png"), "light")
     print("Wallpapers Space Gray generados correctamente.")

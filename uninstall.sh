@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
-echo "Desinstalando LumaDE..."
-sudo rm -f /usr/share/xsessions/lumade.desktop
-sudo rm -f /usr/local/bin/luma-session /usr/local/bin/luma-spotlight /usr/local/bin/luma-power /usr/local/bin/luma-theme /usr/local/bin/luma-screenshot
-rm -rf "${HOME}/.config/lumade"
-rm -rf "${HOME}/.themes/Luma-Dark" "${HOME}/.themes/Luma-Light"
-rm -f "${HOME}/.local/bin/luma-spotlight" "${HOME}/.local/bin/luma-power" "${HOME}/.local/bin/luma-theme" "${HOME}/.local/bin/luma-screenshot"
-echo "LumaDE desinstalado. Tus demás entornos (como KDE Plasma) siguen intactos."
+echo "Desinstalando Winnux..."
+sudo rm -f /usr/share/xsessions/winnux.desktop
+sudo rm -f /usr/local/bin/winnux-session /usr/local/bin/winnux-spotlight /usr/local/bin/winnux-power /usr/local/bin/winnux-theme /usr/local/bin/winnux-screenshot
+rm -rf "${HOME}/.config/winnux"
+rm -rf "${HOME}/.themes/Winnux-Dark" "${HOME}/.themes/Winnux-Light"
+rm -f "${HOME}/.local/bin/winnux-spotlight" "${HOME}/.local/bin/winnux-power" "${HOME}/.local/bin/winnux-theme" "${HOME}/.local/bin/winnux-screenshot"
+echo "Winnux desinstalado. Tus demás entornos (como KDE Plasma) siguen intactos."

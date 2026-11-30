@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Selector visual de ventanas abiertas para Winnux
+CONFIG_DIR="${HOME}/.config/winnux"
+
+exec rofi \
+    -show window \
+    -show-icons \
+    -theme "${CONFIG_DIR}/rofi/spotlight.rasi"

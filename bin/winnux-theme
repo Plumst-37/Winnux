@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Selector de tema (Claro / Oscuro) y Modo Ligero para Winnux
+CONFIG_DIR="${HOME}/.config/winnux"
+STATE_FILE="${CONFIG_DIR}/state.conf"
+
+THEME="dark"
+EFFECTS="auto"
+if [ -f "$STATE_FILE" ]; then
+    # shellcheck disable=SC1090
+    source "$STATE_FILE"
+fi
+
+save_state() {
+    cat > "$STATE_FILE" <<EOF
+THEME="${THEME}"
+EFFECTS="${EFFECTS}"
+EOF
+}
+
+apply_theme() {
+    local target="$1"
+    THEME="$target"
+    save_state
+
+    if [ "$target" = "dark" ]; then
+        OB_THEME="Winnux-Dark"
+        GTK_THEME="Adwaita-dark"
+        GTK_DARK="1"
+    else
+        OB_THEME="Winnux-Light"
+        GTK_THEME="Adwaita"
+        GTK_DARK="0"
+    fi
+
+    # Actualizar Openbox theme en rc.xml y recargar
+    if [ -f "${CONFIG_DIR}/openbox/rc.xml" ]; then
+        sed -i "s|<name>Winnux-.*</name>|<name>${OB_THEME}</name>|" "${CONFIG_DIR}/openbox/rc.xml"
+        openbox --reconfigure 2>/dev/null || true
+    fi
+
+    # Actualizar GTK-3.0
+    if [ -f "${HOME}/.config/gtk-3.0/settings.ini" ]; then
+        sed -i "s|^gtk-theme-name=.*|gtk-theme-name=${GTK_THEME}|" "${HOME}/.config/gtk-3.0/settings.ini"
+        sed -i "s|^gtk-application-prefer-dark-theme=.*|gtk-application-prefer-dark-theme=${GTK_DARK}|" "${HOME}/.config/gtk-3.0/settings.ini"
+    fi
+
+    # Actualizar enlace de colores de Polybar y Rofi
+    ln -sf "${CONFIG_DIR}/polybar/colors-${target}.ini" "${CONFIG_DIR}/polybar/colors.ini"
+    ln -sf "${CONFIG_DIR}/rofi/colors-${target}.rasi" "${CONFIG_DIR}/rofi/colors.rasi"
+
+    # Recargar Polybar
+    if [ -x "${CONFIG_DIR}/polybar/launch.sh" ]; then
+        "${CONFIG_DIR}/polybar/launch.sh" &
+    fi
+
+    # Cambiar fondo de pantalla
+    if [ -f "${CONFIG_DIR}/wallpapers/winnux-${target}.png" ] && command -v feh >/dev/null 2>&1; then
+        feh --bg-fill "${CONFIG_DIR}/wallpapers/winnux-${target}.png" &
+    fi
+
+    notify-send "Winnux" "Tema cambiado a modo $([ "$target" = "dark" ] && echo "Oscuro" || echo "Claro")" 2>/dev/null || true
+}
+
+toggle_effects() {
+    local mode="$1"
+    EFFECTS="$mode"
+    save_state
+    pkill -x picom 2>/dev/null || true
+
+    if [ "$mode" != "off" ] && command -v picom >/dev/null 2>&1; then
+        local conf="${CONFIG_DIR}/picom/picom.conf"
+        if ! picom --config "$conf" --backend glx -b 2>/dev/null; then
+            picom --config "$conf" --backend xrender --no-vsync -b 2>/dev/null || true
+        fi
+        notify-send "Winnux" "Efectos visuales activados (transparencias y sombras)" 2>/dev/null || true
+    else
+        notify-send "Winnux" "Modo Ultra-Ligero activado (efectos desactivados)" 2>/dev/null || true
+    fi
+}
+
+if [ -n "$1" ]; then
+    case "$1" in
+        dark|light) apply_theme "$1" ;;
+        effects-on) toggle_effects "auto" ;;
+        effects-off) toggle_effects "off" ;;
+    esac
+    exit 0
+fi
+
+opt_dark="  Modo Oscuro (macOS Dark)"
+opt_light="  Modo Claro (macOS Light)"
+opt_fx_on="✨  Activar efectos visuales (Picom)"
+opt_fx_off="⚡  Modo Ultra-Ligero (sin efectos)"
+
+chosen=$(printf "%s\n%s\n%s\n%s" "$opt_dark" "$opt_light" "$opt_fx_on" "$opt_fx_off" | \
+    rofi -dmenu -i -p "Apariencia Winnux" -theme "${CONFIG_DIR}/rofi/menu.rasi")
+
+case "$chosen" in
+    "$opt_dark") apply_theme "dark" ;;
+    "$opt_light") apply_theme "light" ;;
+    "$opt_fx_on") toggle_effects "auto" ;;
+    "$opt_fx_off") toggle_effects "off" ;;
+esac
