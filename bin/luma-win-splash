@@ -1,24 +1,21 @@
 #!/usr/bin/env python3
-"""Splash animado estilo LumaDE (violeta cristal, barra fluida y fade-in/out) para apps Windows."""
+"""Diálogo de carga minimalista estilo macOS (GTK3 + Cairo RGBA) para ejecutables .exe en LumaDE."""
 
 import math
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
-import tkinter as tk
-import tkinter.font as tkfont
 
+import cairo
+import gi
 
-def pick_font(root):
-    try:
-        available = {f.lower(): f for f in tkfont.families(root)}
-        for candidate in ("inter", "sf pro display", "noto sans", "ubuntu", "cantarell", "dejavu sans"):
-            if candidate in available:
-                return available[candidate]
-    except Exception:
-        pass
-    return "Sans"
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 
 def get_window_ids():
@@ -49,7 +46,7 @@ def is_system_window(wid, title):
         if any(k in wm_class for k in (
             "xfce4-terminal", "konsole", "xterm", "gnome-terminal",
             "dolphin", "thunar", "nemo", "plank", "polybar", "rofi",
-            "dunst", "plasmashell", "tk", "luma",
+            "dunst", "plasmashell", "luma-win",
         )):
             return True
     except Exception:
@@ -57,199 +54,221 @@ def is_system_window(wid, title):
     return False
 
 
-def draw_rounded_rect(canvas, x1, y1, x2, y2, r, **kwargs):
-    points = [
-        x1 + r, y1,
-        x2 - r, y1,
-        x2, y1,
-        x2, y1 + r,
-        x2, y2 - r,
-        x2, y2,
-        x2 - r, y2,
-        x1 + r, y2,
-        x1, y2,
-        x1, y2 - r,
-        x1, y1 + r,
-        x1, y1,
-    ]
-    return canvas.create_polygon(points, smooth=True, **kwargs)
+def extract_exe_icon(exe_path):
+    """Extrae el mejor icono embebido de un .exe usando wrestool + icotool si están disponibles."""
+    if not exe_path or not os.path.isfile(exe_path):
+        return None
+    if not (shutil.which("wrestool") and shutil.which("icotool")):
+        return None
 
-
-def main():
-    app_name = sys.argv[1] if len(sys.argv) > 1 else "Aplicación Windows"
-    stop_file = sys.argv[2] if len(sys.argv) > 2 else ""
-    opened_flag = sys.argv[3] if len(sys.argv) > 3 else ""
-
-    if not os.environ.get("DISPLAY"):
-        return
-
-    before_wids = set(get_window_ids().keys())
-    start_time = time.time()
-
-    root = tk.Tk()
-    root.overrideredirect(True)
-    root.attributes("-topmost", True)
+    tmpdir = tempfile.mkdtemp(prefix="luma_ico_")
     try:
-        root.attributes("-alpha", 0.0)
+        ico_file = os.path.join(tmpdir, "app.ico")
+        with open(ico_file, "wb") as out_f:
+            res = subprocess.run(
+                ["wrestool", "-x", "-t", "14", exe_path],
+                stdout=out_f, stderr=subprocess.DEVNULL, timeout=2,
+            )
+        if res.returncode != 0 or os.path.getsize(ico_file) == 0:
+            return None
+        subprocess.run(
+            ["icotool", "-x", "-o", tmpdir, ico_file],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+        )
+        pngs = [os.path.join(tmpdir, f) for f in os.listdir(tmpdir) if f.lower().endswith(".png")]
+        if not pngs:
+            return None
+        best_png = max(pngs, key=lambda p: os.path.getsize(p))
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(best_png, 44, 44, True)
     except Exception:
-        pass
+        return None
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
-    width, height = 420, 148
-    sw = root.winfo_screenwidth()
-    sh = root.winfo_screenheight()
-    x = max(0, (sw - width) // 2)
-    y = max(0, (sh - height) // 2)
-    root.geometry(f"{width}x{height}+{x}+{y}")
 
-    font_family = pick_font(root)
+def rounded_rect_path(cr, x, y, w, h, r):
+    r = min(r, w / 2.0, h / 2.0)
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2.0, 0.0)
+    cr.arc(x + w - r, y + h - r, r, 0.0, math.pi / 2.0)
+    cr.arc(x + r, y + h - r, r, math.pi / 2.0, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3.0 * math.pi / 2.0)
+    cr.close_path()
 
-    # Paleta LumaDE Violet-Glass
-    bg_outer = "#0D0A16"
-    bg_card = "#151024"
-    border_glow = "#8B5CF6"
-    accent_1 = "#A855F7"
-    accent_2 = "#C084FC"
-    accent_cyan = "#38BDF8"
-    track_bg = "#251D3B"
-    fg_main = "#F5F3FF"
-    fg_sub = "#A79AC8"
-    fg_badge = "#DDD6FE"
 
-    root.configure(bg=bg_outer)
-    canvas = tk.Canvas(root, width=width, height=height, bg=bg_outer, highlightthickness=0)
-    canvas.pack(fill="both", expand=True)
+class MinimalSplashWindow(Gtk.Window):
+    def __init__(self, app_name, stop_file, opened_flag, exe_path):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.app_name = app_name
+        self.stop_file = stop_file
+        self.opened_flag = opened_flag
+        self.exe_pixbuf = extract_exe_icon(exe_path)
 
-    # Tarjeta con bordes redondeados y brillo sutil
-    draw_rounded_rect(canvas, 2, 2, width - 2, height - 2, 18, fill=bg_card, outline=border_glow, width=2)
-    draw_rounded_rect(canvas, 5, 5, width - 5, height - 5, 16, fill="", outline="#2E224A", width=1)
+        self.width = 380
+        self.height = 104
+        self.radius = 18.0
 
-    # Badge superior sutil
-    draw_rounded_rect(canvas, 96, 20, 182, 39, 9, fill="#241B3D", outline="#4C3575", width=1)
-    canvas.create_text(139, 29, text="LUMADE", font=(font_family, 8, "bold"), fill=fg_badge)
+        self.before_wids = set(get_window_ids().keys())
+        self.start_time = time.time()
+        self.frame = 0
+        self.alpha = 0.0
+        self.scale = 0.95
+        self.closing = False
 
-    short_name = app_name if len(app_name) <= 27 else app_name[:24] + "..."
-    canvas.create_text(
-        96, 56,
-        text=short_name,
-        font=(font_family, 13, "bold"),
-        fill=fg_main,
-        anchor="w",
-    )
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_type_hint(Gdk.WindowTypeHint.SPLASHSCREEN)
+        self.set_app_paintable(True)
+        self.set_default_size(self.width, self.height)
+        self.set_position(Gtk.WindowPosition.CENTER)
 
-    status_id = canvas.create_text(
-        96, 80,
-        text="Preparando entorno gráfico...",
-        font=(font_family, 9),
-        fill=fg_sub,
-        anchor="w",
-    )
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual is not None and screen.is_composited():
+            self.set_visual(visual)
 
-    # Spinner orbital dual + núcleo pulsante
-    cx, cy = 52, 62
-    canvas.create_oval(cx - 24, cy - 24, cx + 24, cy + 24, outline="#261D3E", width=3)
-    arc_outer = canvas.create_arc(
-        cx - 24, cy - 24, cx + 24, cy + 24,
-        start=0, extent=115, style="arc", outline=accent_1, width=3.5,
-    )
-    arc_inner = canvas.create_arc(
-        cx - 15, cy - 15, cx + 15, cy + 15,
-        start=180, extent=110, style="arc", outline=accent_cyan, width=2.5,
-    )
-    core_dot = canvas.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill=accent_2, outline="")
+        self.connect("draw", self.on_draw)
+        self.connect("destroy", Gtk.main_quit)
 
-    # Barra de progreso fluida estilo cristal
-    bar_x1, bar_y1, bar_x2, bar_y2 = 28, 114, width - 28, 122
-    draw_rounded_rect(canvas, bar_x1, bar_y1, bar_x2, bar_y2, 4, fill=track_bg, outline="")
-    bar_w = bar_x2 - bar_x1
-    pill_w = 110
-    pill = draw_rounded_rect(canvas, bar_x1, bar_y1, bar_x1 + pill_w, bar_y2, 4, fill=accent_1, outline="")
-    pill_shine = draw_rounded_rect(canvas, bar_x1 + 12, bar_y1 + 1, bar_x1 + pill_w - 12, bar_y2 - 1, 3, fill=accent_2, outline="")
+        self.show_all()
+        GLib.timeout_add(16, self.on_tick)
 
-    state = {"frame": 0, "closing": False, "alpha": 0.0}
+    def on_draw(self, _widget, cr):
+        # Limpiar completamente el lienzo RGBA
+        cr.save()
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
+        cr.paint()
+        cr.restore()
 
-    def close_smoothly():
-        if state["closing"]:
-            return
-        state["closing"] = True
+        cr.save()
+        # Animación de escalado suave (0.95 -> 1.0) centrada
+        cx = self.width / 2.0
+        cy = self.height / 2.0
+        cr.translate(cx, cy)
+        cr.scale(self.scale, self.scale)
+        cr.translate(-cx, -cy)
 
-    def tick():
-        elapsed = time.time() - start_time
-        state["frame"] += 1
-        f = state["frame"]
+        # Fondo oscuro translúcido tipo vidrio: rgba(24, 24, 27, 0.85)
+        rounded_rect_path(cr, 1.0, 1.0, self.width - 2.0, self.height - 2.0, self.radius)
+        cr.set_source_rgba(24 / 255.0, 24 / 255.0, 27 / 255.0, 0.85 * self.alpha)
+        cr.fill_preserve()
 
-        # Fade-in / fade-out suave
-        if state["closing"]:
-            state["alpha"] = max(0.0, state["alpha"] - 0.14)
-            try:
-                root.attributes("-alpha", state["alpha"])
-            except Exception:
-                pass
-            if state["alpha"] <= 0.02:
-                root.destroy()
-                return
-        elif state["alpha"] < 0.96:
-            state["alpha"] = min(0.96, state["alpha"] + 0.09)
-            try:
-                root.attributes("-alpha", state["alpha"])
-            except Exception:
-                pass
+        # Borde neutro ultradelgado 1px: rgba(255, 255, 255, 0.12)
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.12 * self.alpha)
+        cr.set_line_width(1.0)
+        cr.stroke()
 
-        if not state["closing"]:
-            if elapsed > 30.0 or (stop_file and os.path.exists(stop_file)):
-                close_smoothly()
+        # Icono limpio a la izquierda (44x44)
+        ix, iy, isize = 22.0, 24.0, 44.0
+        if self.exe_pixbuf is not None:
+            cr.save()
+            rounded_rect_path(cr, ix, iy, isize, isize, 10.0)
+            cr.clip()
+            Gdk.cairo_set_source_pixbuf(self.exe_pixbuf, ix, iy)
+            cr.paint_with_alpha(self.alpha)
+            cr.restore()
+        else:
+            # Icono monocromático minimalista estilo macOS
+            rounded_rect_path(cr, ix, iy, isize, isize, 11.0)
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.07 * self.alpha)
+            cr.fill_preserve()
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.12 * self.alpha)
+            cr.set_line_width(1.0)
+            cr.stroke()
 
-            # Actualizar texto de estado suavemente según el tiempo
-            if elapsed < 1.8:
-                canvas.itemconfig(status_id, text="Preparando entorno gráfico...")
-            elif elapsed < 4.5:
-                canvas.itemconfig(status_id, text="Cargando compatibilidad Windows...")
-            else:
-                canvas.itemconfig(status_id, text="Iniciando ventana de la aplicación...")
+            # Emblema de ventana limpio (4 cuadrantes suaves)
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.86 * self.alpha)
+            gap = 2.5
+            q = 8.0
+            qx = ix + (isize - (2 * q + gap)) / 2.0
+            qy = iy + (isize - (2 * q + gap)) / 2.0
+            for dx in (0.0, q + gap):
+                for dy in (0.0, q + gap):
+                    rounded_rect_path(cr, qx + dx, qy + dy, q, q, 2.0)
+                    cr.fill()
 
-            if elapsed > 0.9:
+        # Tipografía y jerarquía limpia
+        tx = 82.0
+        short_name = self.app_name if len(self.app_name) <= 28 else self.app_name[:25] + "..."
+        cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(13.5)
+        cr.set_source_rgba(250 / 255.0, 250 / 255.0, 250 / 255.0, 0.96 * self.alpha)
+        cr.move_to(tx, 41.0)
+        cr.show_text(short_name)
+
+        cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(10.5)
+        cr.set_source_rgba(161 / 255.0, 161 / 255.0, 170 / 255.0, 0.92 * self.alpha)
+        cr.move_to(tx, 60.0)
+        cr.show_text("Iniciando entorno Windows...")
+
+        # Barra de progreso única ultradelgada (3px) integrada suavemente en la parte inferior
+        bar_x, bar_y = 22.0, self.height - 16.0
+        bar_w, bar_h = self.width - 44.0, 3.0
+        rounded_rect_path(cr, bar_x, bar_y, bar_w, bar_h, 1.5)
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.08 * self.alpha)
+        cr.fill()
+
+        pill_w = 88.0
+        t = (math.sin(self.frame * 0.065 - math.pi / 2.0) + 1.0) / 2.0
+        px = bar_x + t * (bar_w - pill_w)
+        rounded_rect_path(cr, px, bar_y, pill_w, bar_h, 1.5)
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.78 * self.alpha)
+        cr.fill()
+
+        cr.restore()
+        return False
+
+    def on_tick(self):
+        elapsed = time.time() - self.start_time
+        self.frame += 1
+
+        if self.closing:
+            self.alpha = max(0.0, self.alpha - 0.14)
+            self.scale = max(0.95, self.scale - 0.008)
+            if self.alpha <= 0.02:
+                self.destroy()
+                return False
+        else:
+            if self.alpha < 1.0:
+                self.alpha = min(1.0, self.alpha + 0.12)
+            if self.scale < 1.0:
+                self.scale = min(1.0, self.scale + 0.008)
+
+            if elapsed > 30.0 or (self.stop_file and os.path.exists(self.stop_file)):
+                self.closing = True
+            elif elapsed > 0.9:
                 cur_wids = get_window_ids()
                 for wid, title in cur_wids.items():
-                    if wid not in before_wids and not is_system_window(wid, title):
-                        if opened_flag:
+                    if wid not in self.before_wids and not is_system_window(wid, title):
+                        if self.opened_flag:
                             try:
-                                with open(opened_flag, "w") as fp:
+                                with open(self.opened_flag, "w") as fp:
                                     fp.write(wid)
                             except Exception:
                                 pass
                         subprocess.run(["wmctrl", "-i", "-a", wid], stderr=subprocess.DEVNULL)
-                        close_smoothly()
+                        self.closing = True
                         break
 
-        # Animación orbital y barra fluida a ~60 FPS
-        a1 = (-f * 7) % 360
-        a2 = (f * 10) % 360
-        canvas.itemconfig(arc_outer, start=a1)
-        canvas.itemconfig(arc_inner, start=a2)
+        self.queue_draw()
+        return True
 
-        pulse = 3.5 + 1.8 * math.sin(f * 0.15)
-        canvas.coords(core_dot, cx - pulse, cy - pulse, cx + pulse, cy + pulse)
 
-        # Movimiento sinusoidal suave de la barra de progreso
-        t = (math.sin(f * 0.065 - math.pi / 2) + 1.0) / 2.0
-        px1 = bar_x1 + t * (bar_w - pill_w)
-        px2 = px1 + pill_w
-        canvas.coords(
-            pill,
-            px1 + 4, bar_y1, px2 - 4, bar_y1, px2, bar_y1, px2, bar_y1 + 4,
-            px2, bar_y2 - 4, px2, bar_y2, px2 - 4, bar_y2, px1 + 4, bar_y2,
-            px1, bar_y2, px1, bar_y2 - 4, px1, bar_y1 + 4, px1, bar_y1,
-        )
-        canvas.coords(
-            pill_shine,
-            px1 + 16, bar_y1 + 1, px2 - 16, bar_y1 + 1, px2 - 12, bar_y1 + 1, px2 - 12, bar_y1 + 3,
-            px2 - 12, bar_y2 - 3, px2 - 12, bar_y2 - 1, px2 - 16, bar_y2 - 1, px1 + 16, bar_y2 - 1,
-            px1 + 12, bar_y2 - 1, px1 + 12, bar_y2 - 3, px1 + 12, bar_y1 + 3, px1 + 12, bar_y1 + 1,
-        )
+def main():
+    if not os.environ.get("DISPLAY"):
+        return
+    app_name = sys.argv[1] if len(sys.argv) > 1 else "Aplicación Windows"
+    stop_file = sys.argv[2] if len(sys.argv) > 2 else ""
+    opened_flag = sys.argv[3] if len(sys.argv) > 3 else ""
+    exe_path = sys.argv[4] if len(sys.argv) > 4 else ""
 
-        root.after(16, tick)
-
-    root.after(16, tick)
-    root.mainloop()
+    MinimalSplashWindow(app_name, stop_file, opened_flag, exe_path)
+    Gtk.main()
 
 
 if __name__ == "__main__":

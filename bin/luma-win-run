@@ -107,7 +107,7 @@ while true; do
 
     SPLASH_PID=""
     if [ -n "$SPLASH_BIN" ] && [ -n "${DISPLAY:-}" ]; then
-        "$SPLASH_BIN" "$APP_NAME" "$SPLASH_STOP" "$OPENED_FLAG" >/dev/null 2>&1 &
+        "$SPLASH_BIN" "$APP_NAME" "$SPLASH_STOP" "$OPENED_FLAG" "$TARGET" >/dev/null 2>&1 &
         SPLASH_PID=$!
     fi
 
