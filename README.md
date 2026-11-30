@@ -33,8 +33,17 @@
   </tr>
 </table>
 
-### Centro de Acción y Notificaciones
-![Centro de Acción LumaDE](assets/screenshots/control-center.png)
+### Centro de Acción, Notificaciones y Lanzador `.exe` estilo macOS
+<table>
+  <tr>
+    <td align="center"><b>Centro de Acción (QML + Perfiles de Energía)</b></td>
+    <td align="center"><b>Lanzador `.exe` Minimalista (GTK3/Cairo)</b></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/control-center.png" alt="Centro de Acción LumaDE" width="100%"/></td>
+    <td><img src="assets/screenshots/exe-loader.png" alt="Lanzador .exe LumaDE" width="100%"/></td>
+  </tr>
+</table>
 
 ---
 
@@ -79,10 +88,11 @@ El instalador detecta automáticamente tu distribución e instala todos los paqu
 - **Gestor de ventanas (`Openbox`):** Botones semáforo estilo macOS a la izquierda, temas `Luma-Dark` y `Luma-Light`, acoplamiento rápido de ventanas y escritorios virtuales.
 - **Barra superior (`Polybar`):** Menú de aplicaciones, indicadores de escritorio, ventana activa, batería, Wi-Fi, Bluetooth, búsqueda Spotlight, reloj y menú de apagado.
 - **Dock inferior (`Plank`):** Tema cristal `Luma-Glass` con zoom suave, ocultamiento inteligente y accesos directos configurados automáticamente según tu navegador instalado.
-- **Centro de Acción (`luma-control`):** Control rápido de Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, volumen, brillo, cambio de tema Oscuro/Claro, activación/desactivación de efectos y panel de notificaciones (`Dunst`).
+- **Centro de Acción (`ControlCenter.qml` / `luma-control`):** Control rápido de Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, volumen, brillo, perfiles de energía (**Ahorro / Equilibrado / Rendimiento**) y panel de notificaciones (`Dunst`).
+- **Historial de Portapapeles (`luma-clipboard` / `luma-clipd`):** Acceso rápido al historial de texto copiado.
 - **Compositor inteligente (`Picom`):** Transparencias, sombras y esquinas redondeadas con respaldo automático (`glx` → `xrender`) y **Modo Ultra-Ligero** para equipos con pocos recursos.
 - **Gestor de archivos (`Nemo`) + Iconos (`Papirus`):** Interfaz limpia preconfigurada.
-- **Programas Windows con Doble Clic (100% Gráfico):** Al hacer doble clic en `.exe`, `.msi`, `.bat` o `.lnk`, abre el selector gráfico de versión de Windows (`Windows 10` / `Windows 7` / `Windows XP`), muestra un splash centrado y, si ocurre algún error, ofrece cambiar de versión de Windows gráficamente sin mostrar consolas.
+- **Programas Windows con Doble Clic (100% Gráfico + Auto-Calibración):** Al hacer doble clic en `.exe`, `.msi`, `.bat` o `.lnk`, muestra un diálogo minimalista estilo macOS (`GTK3/Cairo` con extracción de icono del `.exe`), selector gráfico de versión de Windows (`Windows 10` / `Windows 7` / `Windows XP`), auto-calibración multi-CPU/multi-GPU (`Fsync`/`Esync`, `DXVK`, `NVIDIA`/`AMD`/`Intel`) y recuperación gráfica ante errores sin mostrar consolas.
 - **Pantalla de Inicio y Arranque:** Temas integrados para **SDDM (`Luma-Login`)** y **GRUB (`Luma-GRUB`)**.
 
 ---
