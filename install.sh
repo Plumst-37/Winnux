@@ -315,11 +315,21 @@ NoDisplay=false
 OnlyShowIn=LumaDE;
 EOF
 
-if command -v xdg-mime >/dev/null 2>&1; then
-    for mime in application/x-ms-dos-executable application/x-msdownload application/x-dosexec application/vnd.microsoft.portable-executable application/x-msi application/x-ms-shortcut application/x-bat application/x-msdos-program; do
-        xdg-mime default luma-winnux-exe.desktop "$mime" 2>/dev/null || true
-    done
-fi
+# Registrar asociación .exe/.msi/.bat/.lnk exclusivamente para LumaDE (sin afectar otros escritorios)
+LUMA_MIME_LIST="${HOME}/.config/LumaDE-mimeapps.list"
+mkdir -p "${HOME}/.config"
+cat > "$LUMA_MIME_LIST" <<EOF
+[Default Applications]
+application/x-ms-dos-executable=luma-winnux-exe.desktop;
+application/x-msdownload=luma-winnux-exe.desktop;
+application/x-dosexec=luma-winnux-exe.desktop;
+application/vnd.microsoft.portable-executable=luma-winnux-exe.desktop;
+application/x-msi=luma-winnux-exe.desktop;
+application/x-ms-shortcut=luma-winnux-exe.desktop;
+application/x-bat=luma-winnux-exe.desktop;
+application/x-msdos-program=luma-winnux-exe.desktop;
+EOF
+sed -i '/luma-winnux-exe\.desktop/d; /luma-vessel-exe\.desktop/d' "${HOME}/.config/mimeapps.list" "${HOME}/.local/share/applications/mimeapps.list" 2>/dev/null || true
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "${APP_DIR}" 2>/dev/null || true
 if [ ! -f "${HOME}/.config/menus/applications.menu" ] && [ ! -f "/etc/xdg/menus/applications.menu" ] && [ -f "/etc/xdg/menus/gnome-applications.menu" ]; then
     mkdir -p "${HOME}/.config/menus"

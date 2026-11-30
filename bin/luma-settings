@@ -717,8 +717,11 @@ class LumaSettingsApp(Gtk.Window):
                 "application/x-bat",
                 "application/x-msdos-program",
             )
-            for m in mimes:
-                run_cmd(["xdg-mime", "default", "luma-winnux-exe.desktop", m])
+            luma_mime = os.path.expanduser("~/.config/LumaDE-mimeapps.list")
+            with open(luma_mime, "w", encoding="utf-8") as f:
+                f.write("[Default Applications]\n")
+                for m in mimes:
+                    f.write(f"{m}=luma-winnux-exe.desktop;\n")
             run_bg(["update-desktop-database", os.path.expanduser("~/.local/share/applications")])
             btn.set_label("Asociación reparada ✓")
 

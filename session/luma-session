@@ -10,12 +10,18 @@ export GSK_RENDERER="cairo"
 export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
 
 # Asegurar asociación de doble clic (.exe/.msi/.bat/.lnk) solo dentro de LumaDE
-if command -v xdg-mime >/dev/null 2>&1 && [ -f "${HOME}/.local/share/applications/luma-winnux-exe.desktop" ]; then
-    (
-        for mime in application/x-ms-dos-executable application/x-msdownload application/x-dosexec application/vnd.microsoft.portable-executable application/x-msi application/x-ms-shortcut application/x-bat application/x-msdos-program; do
-            xdg-mime default luma-winnux-exe.desktop "$mime" 2>/dev/null || true
-        done
-    ) &
+if [ ! -f "${HOME}/.config/LumaDE-mimeapps.list" ] && [ -f "${HOME}/.local/share/applications/luma-winnux-exe.desktop" ]; then
+    cat > "${HOME}/.config/LumaDE-mimeapps.list" <<EOF
+[Default Applications]
+application/x-ms-dos-executable=luma-winnux-exe.desktop;
+application/x-msdownload=luma-winnux-exe.desktop;
+application/x-dosexec=luma-winnux-exe.desktop;
+application/vnd.microsoft.portable-executable=luma-winnux-exe.desktop;
+application/x-msi=luma-winnux-exe.desktop;
+application/x-ms-shortcut=luma-winnux-exe.desktop;
+application/x-bat=luma-winnux-exe.desktop;
+application/x-msdos-program=luma-winnux-exe.desktop;
+EOF
 fi
 
 CONFIG_DIR="${HOME}/.config/lumade"
