@@ -405,51 +405,20 @@ echo "[4/5] Instalando scripts en ${BIN_DEST} y sesión del sistema..."
 find "${SCRIPT_DIR}/bin" -maxdepth 1 -type f -exec cp {} "${BIN_DEST}/" \;
 chmod +x "${BIN_DEST}/luma-"*
 
-# Añadir ~/.local/bin al PATH si hace falta y también enlazar en /usr/local/bin para la sesión global
+# Añadir ~/.local/bin al PATH si hace falta y también enlazar todos los comandos en /usr/local/bin
 sudo mkdir -p /usr/local/bin /usr/share/xsessions
 sudo cp "${SCRIPT_DIR}/session/luma-session" /usr/local/bin/luma-session
 sudo chmod +x /usr/local/bin/luma-session
-for cmd in luma-spotlight luma-launchpad luma-control luma-audio luma-wifi luma-bt luma-windows luma-wifi-status luma-vol-status luma-battery-status luma-power luma-theme luma-screenshot luma-help luma-welcome luma-displays luma-displays-watch luma-clipd luma-clipboard; do
-    if [ -f "${SCRIPT_DIR}/bin/${cmd}" ]; then
-        sudo cp "${SCRIPT_DIR}/bin/${cmd}" "/usr/local/bin/${cmd}"
-        sudo chmod +x "/usr/local/bin/${cmd}"
-    fi
-done
+sudo find "${SCRIPT_DIR}/bin" -maxdepth 1 -type f -exec cp -f {} /usr/local/bin/ \;
+sudo chmod +x /usr/local/bin/luma-* 2>/dev/null || true
 
 sudo cp "${SCRIPT_DIR}/session/lumade.desktop" /usr/share/xsessions/lumade.desktop
 
-# Instalar tema de inicio de sesión SDDM (Luma-Login) si SDDM está presente
-if [ -d /usr/share/sddm/themes ]; then
-    cp "${CONFIG_DEST}/wallpapers/luma-dark.png" "${SCRIPT_DIR}/themes/sddm/Luma-Login/background.png" 2>/dev/null || true
-    sudo rm -rf /usr/share/sddm/themes/Luma-Login
-    sudo cp -r "${SCRIPT_DIR}/themes/sddm/Luma-Login" /usr/share/sddm/themes/Luma-Login
-    sudo mkdir -p /etc/sddm.conf.d
-    sudo rm -f /etc/sddm.conf.d/kde_settings.conf /etc/sddm.conf.d/20-lumade.conf
-    printf "[Theme]\nCurrent=Luma-Login\n" | sudo tee /etc/sddm.conf.d/99-lumade.conf >/dev/null
+# No modificar GRUB ni SDDM del sistema operativo anfitrión para evitar bloqueos de arranque.
+# Si una versión anterior dejó /etc/sddm.conf.d/99-lumade.conf, limpiarlo de forma segura.
+if [ -f /etc/sddm.conf.d/99-lumade.conf ] && grep -q "Luma-Login" /etc/sddm.conf.d/99-lumade.conf 2>/dev/null; then
+    sudo rm -f /etc/sddm.conf.d/99-lumade.conf 2>/dev/null || true
 fi
 
-# Instalar tema de GRUB (Luma-GRUB) si GRUB está presente (Debian/Ubuntu/Arch/Fedora/openSUSE)
-GRUB_DIR=""
-[ -d /boot/grub ] && GRUB_DIR="/boot/grub"
-[ -z "$GRUB_DIR" ] && [ -d /boot/grub2 ] && GRUB_DIR="/boot/grub2"
-if [ -n "$GRUB_DIR" ]; then
-    cp "${CONFIG_DEST}/wallpapers/luma-dark.png" "${SCRIPT_DIR}/themes/grub/Luma-GRUB/background.png" 2>/dev/null || true
-    sudo mkdir -p "${GRUB_DIR}/themes"
-    sudo rm -rf "${GRUB_DIR}/themes/Luma-GRUB"
-    sudo cp -r "${SCRIPT_DIR}/themes/grub/Luma-GRUB" "${GRUB_DIR}/themes/Luma-GRUB"
-    if [ -f /etc/default/grub ]; then
-        sudo sed -i '/^GRUB_THEME=/d' /etc/default/grub
-        echo "GRUB_THEME=\"${GRUB_DIR}/themes/Luma-GRUB/theme.txt\"" | sudo tee -a /etc/default/grub >/dev/null
-        if command -v update-grub >/dev/null 2>&1; then
-            sudo update-grub >/dev/null 2>&1 || true
-        elif command -v grub2-mkconfig >/dev/null 2>&1; then
-            [ -f /boot/grub2/grub.cfg ] && sudo grub2-mkconfig -o /boot/grub2/grub.cfg >/dev/null 2>&1 || true
-            [ -f /boot/efi/EFI/fedora/grub.cfg ] && sudo grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg >/dev/null 2>&1 || true
-        elif command -v grub-mkconfig >/dev/null 2>&1; then
-            [ -f /boot/grub/grub.cfg ] && sudo grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1 || true
-        fi
-    fi
-fi
-
-echo "[5/5] ¡LumaDE instalado correctamente!"
-echo "Cierra sesión y elige 'LumaDE' en la pantalla de inicio de sesión (SDDM/LightDM)."
+echo "[5/5] ¡LumaDE × Winnux instalado correctamente!"
+echo "Cierra sesión y elige 'LumaDE' en tu pantalla de inicio de sesión."
