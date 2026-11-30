@@ -115,6 +115,7 @@ class MinimalSplashWindow(Gtk.Window):
         self.scale = 0.95
         self.closing = False
 
+        self.set_wmclass("luma-exe-loader", "LumaDE")
         self.set_decorated(False)
         self.set_resizable(False)
         self.set_keep_above(True)
@@ -122,7 +123,6 @@ class MinimalSplashWindow(Gtk.Window):
         self.set_skip_pager_hint(True)
         self.set_type_hint(Gdk.WindowTypeHint.SPLASHSCREEN)
         self.set_app_paintable(True)
-        self.set_default_size(self.width, self.height)
         self.set_position(Gtk.WindowPosition.CENTER)
 
         screen = self.get_screen()
@@ -130,7 +130,13 @@ class MinimalSplashWindow(Gtk.Window):
         if visual is not None and screen.is_composited():
             self.set_visual(visual)
 
-        self.connect("draw", self.on_draw)
+        self.drawing_area = Gtk.DrawingArea()
+        self.drawing_area.set_size_request(self.width, self.height)
+        self.drawing_area.connect("draw", self.on_draw)
+        self.add(self.drawing_area)
+        self.set_size_request(self.width, self.height)
+        self.resize(self.width, self.height)
+
         self.connect("destroy", Gtk.main_quit)
 
         self.show_all()
