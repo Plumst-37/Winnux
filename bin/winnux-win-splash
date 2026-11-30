@@ -174,7 +174,7 @@ class MinimalSplashWindow(Gtk.Window):
             cr.save()
             rounded_rect_path(cr, ix, iy, isize, isize, 10.0)
             cr.clip()
-            Gdk.cairo_set_source_pixbuf(self.exe_pixbuf, ix, iy)
+            Gdk.cairo_set_source_pixbuf(cr, self.exe_pixbuf, ix, iy)
             cr.paint_with_alpha(self.alpha)
             cr.restore()
         else:
