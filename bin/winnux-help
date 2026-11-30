@@ -3,7 +3,7 @@
 CONFIG_DIR="${HOME}/.config/winnux"
 
 cat <<'EOF' | rofi -dmenu -i -p "⌨️  Atajos de Winnux (Teclado y Ratón)" -theme "${CONFIG_DIR}/rofi/spotlight.rasi" >/dev/null
-Tecla Windows (tocar)       →  Launchpad (ver todas las apps)
+Tecla Windows (tocar)       →  Inicio (ver todas las apps)
 Super + Espacio / Alt+Esp   →  Spotlight (buscar apps, ventanas, comandos)
 Super + Tab                 →  Cambiar entre ventanas abiertas
 Super + E                   →  Archivos (Nemo)
@@ -16,7 +16,8 @@ Super + Arriba / Abajo      →  Maximizar / Restaurar ventana
 Super + M / H / Q           →  Maximizar / Minimizar / Cerrar ventana
 Super + 1..4                →  Cambiar de escritorio virtual
 Super + L / Super + Esc     →  Bloquear pantalla / Menú de apagado
-Ratón: Clic en  40%        →  Control deslizante de volumen
-Ratón: Clic en  /  /     →  Wi-Fi / Bluetooth / Centro de Control
-Ratón: Bajar al borde       →  Mostrar Dock flotante
+Ratón: Clic en el reloj     →  Abrir calendario
+Ratón: Clic en             →  Ajustar el volumen
+Ratón: Clic en  /  →  Redes Wi-Fi / Centro de Acción
+Ratón: Ir al borde inferior  →  Mostrar dock
 EOF

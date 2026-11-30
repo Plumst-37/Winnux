@@ -52,7 +52,9 @@ TOTAL=$((SYS_COUNT + LUMA_UPDATE))
 printf "%s|%s\n" "$SYS_COUNT" "$LUMA_UPDATE" > "${CACHE_DIR}/updates.state" 2>/dev/null || true
 
 if [ "$TOTAL" -gt 0 ]; then
-    if [ "$SYS_COUNT" -gt 0 ] && [ "$LUMA_UPDATE" -eq 1 ]; then
+    if [ "${1:-}" = "--plain" ]; then
+        echo "<txt><span foreground='#34D399'><b>⬇ ${TOTAL}</b></span></txt><txtclick>winnux-update</txtclick><tool>Actualizaciones disponibles (${SYS_COUNT} sistema, ${LUMA_UPDATE} Winnux). Clic para actualizar.</tool>"
+    elif [ "$SYS_COUNT" -gt 0 ] && [ "$LUMA_UPDATE" -eq 1 ]; then
         echo "%{F#34D399} ${SYS_COUNT}+%{F-}"
     elif [ "$SYS_COUNT" -gt 0 ]; then
         echo "%{F#34D399} ${SYS_COUNT}%{F-}"
@@ -64,9 +66,13 @@ if [ "$TOTAL" -gt 0 ]; then
     if [ ! -f "$NOTIF_FLAG" ] && command -v notify-send >/dev/null 2>&1; then
         rm -f /tmp/.winnux_upd_notified_* 2>/dev/null || true
         touch "$NOTIF_FLAG" 2>/dev/null || true
-        notify-send -a "Winnux" "Actualizaciones disponibles" "Haz clic en el icono  de la barra superior para actualizar (${SYS_COUNT} sistema, ${LUMA_UPDATE} Winnux)." >/dev/null 2>&1 || true
+        notify-send -a "Winnux" "Actualizaciones disponibles" "Haz clic en el indicador de actualizaciones para actualizar (${SYS_COUNT} sistema, ${LUMA_UPDATE} Winnux)." >/dev/null 2>&1 || true
     fi
 else
     rm -f /tmp/.winnux_upd_notified_* 2>/dev/null || true
-    echo ""
+    if [ "${1:-}" = "--plain" ]; then
+        echo "<txt></txt>"
+    else
+        echo ""
+    fi
 fi

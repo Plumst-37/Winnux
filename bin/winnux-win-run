@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
 # Winnux - Lanzador gráfico de doble clic para ejecutables de Windows (.exe/.msi/.bat/.lnk)
-# 100% gráfico (sin ventana de terminal), calibración multi-PC/multi-CPU/multi-GPU para máximo FPS.
+# Genera un diagnóstico independiente por cada intento.
 
-TARGET="${1:-}"
 RECONFIGURE=0
-if [ "${1:-}" = "--reconfigure" ] || [ "${1:-}" = "-r" ]; then
-    RECONFIGURE=1
-    TARGET="${2:-}"
-fi
+FORCE_WINE=0
+GPU_PREFERENCE=auto
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --reconfigure|-r) RECONFIGURE=1 ;;
+        --wine) FORCE_WINE=1 ;;
+        --dedicated) GPU_PREFERENCE=dedicated ;;
+        --nvidia) GPU_PREFERENCE=nvidia ;;
+        --) shift; break ;;
+        *) break ;;
+    esac
+    shift
+done
+TARGET="${1:-}"
 
 [ -n "$TARGET" ] || exit 1
+shift
+APP_ARGS=("$@")
 
 # Convertir URI file:// a ruta local si el gestor de archivos la envía así
 if [[ "$TARGET" == file://* ]]; then
@@ -20,8 +31,18 @@ fi
 [ -e "$TARGET" ] || exit 1
 
 APP_NAME="$(basename "$TARGET")"
-mkdir -p "${HOME}/.cache/winnux" 2>/dev/null || true
-LOG_FILE="${HOME}/.cache/winnux/win-run.log"
+LOG_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/winnux/windows"
+mkdir -p "$LOG_DIR" || exit 1
+RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winnux-run.XXXXXXXX")" || exit 1
+SPLASH_PID=""
+cleanup() {
+    [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null || true
+    rm -f -- "$RUNTIME_DIR/stop" "$RUNTIME_DIR/opened"
+    rmdir -- "$RUNTIME_DIR" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 find_bin() {
     local name="$1"
@@ -54,123 +75,18 @@ get_saved_app_meta() {
     python3 - "$db" "$TARGET" <<'PY' 2>/dev/null || echo "win10|programa"
 import os, sys
 db_path, target = sys.argv[1], os.path.realpath(sys.argv[2])
-base = os.path.basename(target).lower()
 with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
     for line in f:
         parts = line.strip().split("|")
         if len(parts) >= 4:
             p = parts[1].strip()
-            if p == target or os.path.basename(p).lower() == base:
+            if p and os.path.realpath(p) == target:
                 wv = parts[3].strip() or "win10"
                 cat = parts[5].strip() if len(parts) >= 6 and parts[5].strip() else "programa"
                 print(f"{wv}|{cat}")
                 sys.exit(0)
 print("win10|programa")
 PY
-}
-
-apply_universal_perf_env() {
-    local category="$1"
-    local nprocs
-    nprocs=$(nproc 2>/dev/null || echo 4)
-
-    # Hilos de compilación de shaders ajustados al procesador del equipo
-    local compiler_threads=2
-    if [ "$nprocs" -gt 8 ]; then
-        compiler_threads=$((nprocs / 2))
-        [ "$compiler_threads" -gt 8 ] && compiler_threads=8
-    elif [ "$nprocs" -gt 4 ]; then
-        compiler_threads=3
-    elif [ "$nprocs" -gt 2 ]; then
-        compiler_threads=$((nprocs - 1))
-    else
-        compiler_threads=1
-    fi
-
-    export WINEDEBUG="-all"
-    export WINE_LARGE_ADDRESS_AWARE=1
-    export STAGING_SHARED_MEMORY=1
-    export STAGING_WRITECOPY=1
-    export WINE_RT_PRIO=1
-    export WINE_HEAP_DELAY_FREE=0
-    export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
-
-    # Sincronización Fsync (kernel >= 5.16) o Esync (si ulimit lo permite)
-    local kver k_maj k_min
-    kver="$(uname -r 2>/dev/null | grep -oE '^[0-9]+\.[0-9]+' || echo "0.0")"
-    k_maj="${kver%%.*}"
-    k_min="${kver#*.}"
-    if [ "${k_maj:-0}" -gt 5 ] || { [ "${k_maj:-0}" -eq 5 ] && [ "${k_min:-0}" -ge 16 ]; }; then
-        export WINEFSYNC=1
-        export WINEESYNC=1
-    else
-        local nofile
-        nofile="$(ulimit -Hn 2>/dev/null || echo 4096)"
-        [ "$nofile" = "unlimited" ] || [ "${nofile:-0}" -ge 524288 ] && export WINEESYNC=1
-    fi
-
-    # Cachés de shaders en disco
-    mkdir -p "${HOME}/.cache/winnux/dxvk" "${HOME}/.cache/winnux/mesa" "${HOME}/.cache/winnux/nvidia" 2>/dev/null || true
-    export DXVK_STATE_CACHE=1
-    export DXVK_STATE_CACHE_PATH="${HOME}/.cache/winnux/dxvk"
-    export DXVK_NUM_COMPILER_THREADS="$compiler_threads"
-    export MESA_SHADER_CACHE_MAX_SIZE="4096M"
-    export MESA_GLCACHE_DIR="${HOME}/.cache/winnux/mesa"
-    export MESA_DISK_CACHE_SINGLE_FILE=1
-    export __GL_SHADER_DISK_CACHE=1
-    export __GL_SHADER_DISK_CACHE_PATH="${HOME}/.cache/winnux/nvidia"
-    export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
-    export vblank_mode=0
-
-    # Auto-detección de GPU dedicada multi-PC (NVIDIA / AMD / Intel)
-    if [ -d "/proc/driver/nvidia" ] || (command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qi "nvidia"); then
-        export __NV_PRIME_RENDER_OFFLOAD=1
-        export __VK_LAYER_NV_optimus=NVIDIA_only
-        export DXVK_FILTER_DEVICE_NAME="NVIDIA"
-        export MESA_VK_DEVICE_SELECT="10de:*"
-        export DXVK_ENABLE_NVAPI=1
-        export PROTON_ENABLE_NVAPI=1
-        export __GL_THREADED_OPTIMIZATIONS=1
-        export __GL_SYNC_TO_VBLANK=0
-        export __GL_MaxFramesAllowed=1
-        export __GL_YIELD="NOTHING"
-    elif command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qiE "VGA.*AMD|VGA.*Radeon|Display.*AMD"; then
-        export DRI_PRIME=1
-        export AMD_VULKAN_ICD=RADV
-        export RADV_PERFTEST="gpl"
-        export DXVK_FILTER_DEVICE_NAME="AMD"
-    else
-        export ANV_ENABLE_PIPELINE_CACHE=1
-    fi
-
-    if [ "$category" = "juego" ]; then
-        export WINEDLLOVERRIDES="winemenubuilder.exe=d;dxgi=n,b;d3d11=n,b;d3d10core=n,b;d3d9=n,b;d3d8=n,b;${WINEDLLOVERRIDES:-}"
-    else
-        export WINEDLLOVERRIDES="winemenubuilder.exe=d;dxgi=b;d3d11=b;d3d10core=b;d3d9=b;d3d8=b;ddraw=b;${WINEDLLOVERRIDES:-}"
-    fi
-}
-
-wait_session_children() {
-    local sess_id="$1"
-    while true; do
-        local alive=0
-        for penv in /proc/[0-9]*/environ; do
-            [ -r "$penv" ] || continue
-            if grep -qF "VESSEL_SESSION_ID=${sess_id}" "$penv" 2>/dev/null; then
-                local pid="${penv#/proc/}"
-                pid="${pid%/environ}"
-                [ "$pid" -eq "$$" ] 2>/dev/null && continue
-                local cmd_low
-                cmd_low="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
-                if echo "$cmd_low" | grep -qiE '\.exe' && ! echo "$cmd_low" | grep -qiE 'services\.exe|winedevice\.exe|plugplay\.exe|explorer\.exe|rpcss\.exe|conhost\.exe|svchost\.exe|wineboot\.exe'; then
-                    alive=1
-                    break
-                fi
-            fi
-        done
-        [ "$alive" -eq 0 ] && break
-        sleep 1
-    done
 }
 
 if [ -n "$REG_BIN" ]; then
@@ -184,33 +100,69 @@ fi
 
 while true; do
     export VESSEL_SESSION_ID="winnux_$$_$(date +%s)"
-    SPLASH_STOP="/tmp/.winnux_splash_stop_$$"
-    OPENED_FLAG="/tmp/.winnux_win_opened_$$"
-    rm -f "$SPLASH_STOP" "$OPENED_FLAG" 2>/dev/null || true
+    SPLASH_STOP="$RUNTIME_DIR/stop"
+    OPENED_FLAG="$RUNTIME_DIR/opened"
+    rm -f -- "$SPLASH_STOP" "$OPENED_FLAG"
+    LOG_FILE="$(mktemp "$LOG_DIR/ejecucion.XXXXXXXX.log")" || exit 1
+    printf 'Archivo: %s\nFecha: %s\n' "$TARGET" "$(date -Is)" > "$LOG_FILE"
 
+    WINE_DIR="${WINEPREFIX:-${HOME}/.local/share/winnux/wineprefix}"
+    SPLASH_STATUS=""
+    if { [ -z "$VESSEL_BIN" ] || [ "$FORCE_WINE" -eq 1 ]; } &&
+       command -v wine >/dev/null 2>&1 && [ ! -s "$WINE_DIR/system.reg" ]; then
+        SPLASH_STATUS="Preparando Wine por primera vez…"
+        printf '%s\n' "$SPLASH_STATUS" >> "$LOG_FILE"
+    fi
+    START_SECONDS=$SECONDS
     SPLASH_PID=""
     if [ -n "$SPLASH_BIN" ] && [ -n "${DISPLAY:-}" ]; then
-        "$SPLASH_BIN" "$APP_NAME" "$SPLASH_STOP" "$OPENED_FLAG" "$TARGET" >/dev/null 2>&1 &
+        "$SPLASH_BIN" "$APP_NAME" "$SPLASH_STOP" "$OPENED_FLAG" "$TARGET" "$SPLASH_STATUS" >/dev/null 2>&1 &
         SPLASH_PID=$!
     fi
 
-    START_TS=$(date +%s)
-    cd "$(dirname "$TARGET")" 2>/dev/null || true
+    cd "$(dirname -- "$TARGET")" || exit 1
+    FAILURE=""
+    GPU_WRAPPER=()
+    if [ "$GPU_PREFERENCE" = dedicated ] && command -v switcherooctl >/dev/null 2>&1 &&
+       LC_ALL=C timeout 2 switcherooctl list 2>/dev/null | grep -Eq '^[[:space:]]*Default:[[:space:]]+no[[:space:]]*$'; then
+        GPU_WRAPPER=(switcherooctl launch)
+        printf 'Preferencia gráfica: GPU dedicada (switcheroo-control)\n' >> "$LOG_FILE"
+    elif [ "$GPU_PREFERENCE" != auto ] && [ -d /proc/driver/nvidia/gpus ]; then
+        GPU_WRAPPER=(env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia)
+        printf 'Preferencia gráfica: NVIDIA PRIME\n' >> "$LOG_FILE"
+    elif [ "$GPU_PREFERENCE" != auto ]; then
+        printf 'Preferencia gráfica: automática (sin GPU alternativa detectada)\n' >> "$LOG_FILE"
+    fi
 
-    if [ -n "$VESSEL_BIN" ]; then
-        "$VESSEL_BIN" run "$TARGET" >>"$LOG_FILE" 2>&1
+    if [ -n "$VESSEL_BIN" ] && [ "$FORCE_WINE" -eq 0 ]; then
+        printf 'Motor: %s\n' "$VESSEL_BIN" >> "$LOG_FILE"
+        "${GPU_WRAPPER[@]}" "$VESSEL_BIN" run "$TARGET" >>"$LOG_FILE" 2>&1
         RC=$?
+    elif ! command -v wine >/dev/null 2>&1; then
+        printf 'Motor: Wine\nWine no está disponible en PATH.\n' >> "$LOG_FILE"
+        FAILURE="WIN-MISSING-WINE"
+        RC=127
     else
-        export WINEPREFIX="${WINEPREFIX:-${HOME}/.local/share/winnux/wineprefix}"
-        mkdir -p "$WINEPREFIX" 2>/dev/null || true
+        export WINEPREFIX="$WINE_DIR"
+        export WINEDEBUG="${WINEDEBUG:--all,err+all}"
+        export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d}"
+        mkdir -p "$WINEPREFIX" || exit 1
 
         META="$(get_saved_app_meta)"
         SAVED_WINVER="${META%%|*}"
         SAVED_CAT="${META#*|}"
-        apply_universal_perf_env "$SAVED_CAT"
-        wine reg add "HKEY_CURRENT_USER\\Software\\Wine" /v Version /t REG_SZ /d "$SAVED_WINVER" /f >/dev/null 2>&1 || true
+        extension="${TARGET##*.}"
+        extension="${extension,,}"
+        printf 'Motor: Wine\nPrefijo: %s\nPerfil: %s\n' "$WINEPREFIX" "$SAVED_CAT" >> "$LOG_FILE"
+        if [ "$extension" = exe ] && [[ "$APP_NAME" != *\\* ]]; then
+            case "$SAVED_WINVER" in win10|win7|winxp) ;; *) SAVED_WINVER=win10 ;; esac
+            printf 'Versión por ejecutable: %s\n' "$SAVED_WINVER" >> "$LOG_FILE"
+            wine reg add "HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\$APP_NAME" \
+                /v Version /t REG_SZ /d "$SAVED_WINVER" /f >>"$LOG_FILE" 2>&1 ||
+                printf 'No se pudo aplicar la versión por ejecutable.\n' >> "$LOG_FILE"
+        fi
 
-        RUN_WRAPPER=()
+        RUN_WRAPPER=("${GPU_WRAPPER[@]}")
         if [ "$SAVED_CAT" = "juego" ] && command -v gamemoderun >/dev/null 2>&1; then
             RUN_WRAPPER+=("gamemoderun")
         fi
@@ -218,21 +170,21 @@ while true; do
             RUN_WRAPPER+=("ionice" "-c" "2" "-n" "0")
         fi
 
-        case "${TARGET##*.}" in
-            msi|MSI) "${RUN_WRAPPER[@]}" wine msiexec /i "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            bat|BAT|cmd|CMD) "${RUN_WRAPPER[@]}" wine cmd /c "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            lnk|LNK) "${RUN_WRAPPER[@]}" wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            *) "${RUN_WRAPPER[@]}" wine "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+        printf 'Iniciando archivo con Wine.\n' >> "$LOG_FILE"
+        case "$extension" in
+            msi) "${RUN_WRAPPER[@]}" wine msiexec /i "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            bat|cmd) "${RUN_WRAPPER[@]}" wine cmd /c "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            lnk) "${RUN_WRAPPER[@]}" wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            *) "${RUN_WRAPPER[@]}" wine "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1 ;;
         esac
         RC=$?
-        wait_session_children "$VESSEL_SESSION_ID"
     fi
 
-    END_TS=$(date +%s)
-    DURATION=$((END_TS - START_TS))
+    printf 'Código de salida: %s\nDuración del lanzamiento: %s s\n' "$RC" "$((SECONDS - START_SECONDS))" >> "$LOG_FILE"
 
     touch "$SPLASH_STOP" 2>/dev/null || true
     [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null || true
+    SPLASH_PID=""
     WIN_OPENED=0
     [ -f "$OPENED_FLAG" ] && WIN_OPENED=1
     rm -f "$SPLASH_STOP" "$OPENED_FLAG" 2>/dev/null || true
@@ -240,17 +192,20 @@ while true; do
     ERR_CODE=""
     if [ "$WIN_OPENED" -eq 0 ]; then
         if [ "$RC" -ne 0 ]; then
-            ERR_CODE="WIN-ERR-${RC}"
-        elif [ "$DURATION" -lt 4 ]; then
-            ERR_CODE="WIN-QUICK-EXIT"
+            ERR_CODE="${FAILURE:-WIN-ERR-${RC}}"
         fi
     fi
 
     if [ -n "$ERR_CODE" ] && [ -n "$REG_BIN" ] && [ -n "${DISPLAY:-}" ]; then
-        "$REG_BIN" --reconfigure --error-code "$ERR_CODE" "$TARGET"
-        if [ $? -eq 0 ]; then
-            continue
+        options=(--reconfigure --error-code "$ERR_CODE" --log-file "$LOG_FILE")
+        if [ -n "$VESSEL_BIN" ] && [ "$FORCE_WINE" -eq 0 ] && command -v wine >/dev/null 2>&1; then
+            options+=(--offer-wine)
         fi
+        "$REG_BIN" "${options[@]}" "$TARGET"
+        case "$?" in
+            0) continue ;;
+            3) FORCE_WINE=1; continue ;;
+        esac
     fi
     break
 done

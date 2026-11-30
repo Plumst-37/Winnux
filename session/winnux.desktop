@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Winnux
-Comment=Entorno de escritorio ligero estilo macOS (Openbox + Polybar + Plank)
+Comment=Entorno de escritorio ligero XFCE 4 optimizado con soporte nativo para apps Windows
 Exec=/usr/local/bin/winnux-session
+TryExec=/usr/local/bin/winnux-session
 Type=Application
-DesktopNames=Winnux;Openbox
-Keywords=desktop;lightweight;macos;winnux;
+DesktopNames=Winnux;XFCE;

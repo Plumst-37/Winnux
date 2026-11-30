@@ -15,7 +15,7 @@ window {
     location: northeast;
     anchor: northeast;
     x-offset: -12px;
-    y-offset: 46px;
+    y-offset: 40px;
     background-color: @bg;
     border: 1px;
     border-color: @border-col;
@@ -51,7 +51,20 @@ element {
     border-radius: 9px;
 }
 
-element selected {
-    background-color: @accent;
-    text-color: #FFFFFF;
+element selected.normal, element selected.active, element selected.urgent {
+    background-color: @accent-bg;
+    text-color: @accent-fg;
+}
+
+element-text, element-icon {
+    background-color: inherit;
+    text-color: inherit;
+}
+
+@media (max-width: 430px) {
+    window { width: 92%; }
+}
+
+@media (max-height: 460px) {
+    listview { lines: 6; }
 }

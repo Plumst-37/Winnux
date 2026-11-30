@@ -4,9 +4,9 @@ configuration {
     font: "Inter 10.5";
     show-icons: true;
     icon-theme: "Papirus-Dark";
-    display-drun: "";
-    display-window: "";
-    display-run: "";
+    display-drun: "Aplicaciones";
+    display-window: "Ventanas";
+    display-run: "Comandos";
     drun-display-format: "{name}";
     kb-cancel: "Escape,Control+g,Control+bracketleft,Super_L,Super_R,Alt+F1";
 }
@@ -40,13 +40,13 @@ inputbar {
 }
 
 prompt {
-    font: "FontAwesome 12";
+    font: "Inter SemiBold 10";
     text-color: @accent;
 }
 
 entry {
     font: "Inter Medium 11";
-    placeholder: "Buscar aplicaciones, ventanas o comandos...";
+    placeholder: "Escribe para buscar…";
     placeholder-color: @fg-muted;
 }
 
@@ -64,11 +64,11 @@ element {
     spacing: 12px;
 }
 
-element selected {
+element selected.normal, element selected.active, element selected.urgent {
     background-color: @accent-bg;
     border: 1px;
     border-color: @accent;
-    text-color: #18181B;
+    text-color: @accent-fg;
 }
 
 element-icon {
@@ -78,4 +78,13 @@ element-icon {
 element-text {
     font: "Inter Medium 10.5";
     vertical-align: 0.5;
+}
+
+element-text, element-icon {
+    background-color: inherit;
+    text-color: inherit;
+}
+
+@media (max-width: 660px) {
+    window { width: 92%; }
 }

@@ -164,9 +164,14 @@ class VolumeSlider(Gtk.Window):
         self.connect("destroy", lambda *_: self.close_clean())
 
         display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        geom = monitor.get_geometry()
-        self.move(geom.x + geom.width - 310, geom.y + 46)
+        pointer = display.get_default_seat().get_pointer()
+        _, x, y = pointer.get_position()
+        monitor = display.get_monitor_at_point(x, y)
+        geom = monitor.get_workarea()
+        bar = os.path.expanduser("~/.config/winnux/polybar/config.ini")
+        bottom = os.path.isfile(bar) and "bottom = true" in open(bar, encoding="utf-8").read()
+        y = geom.y + geom.height - 68 if bottom else geom.y + 12
+        self.move(geom.x + geom.width - 312, y)
         self.show_all()
         self.present()
 

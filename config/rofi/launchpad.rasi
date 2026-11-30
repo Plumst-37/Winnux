@@ -4,7 +4,7 @@ configuration {
     font: "Inter Medium 10";
     show-icons: true;
     icon-theme: "Papirus-Dark";
-    display-drun: "";
+    display-drun: "Aplicaciones";
     drun-display-format: "{name}";
     kb-cancel: "Escape,Control+g,Control+bracketleft,Super_L,Super_R,Alt+F1";
 }
@@ -15,16 +15,20 @@ configuration {
 }
 
 window {
-    width: 860px;
+    width: 420px;
+    location: northwest;
+    anchor: northwest;
+    x-offset: 12px;
+    y-offset: 40px;
     background-color: @bg;
     border: 1px;
     border-color: @border-col;
-    border-radius: 22px;
-    padding: 26px;
+    border-radius: 18px;
+    padding: 16px;
 }
 
 mainbox {
-    spacing: 20px;
+    spacing: 8px;
 }
 
 inputbar {
@@ -33,51 +37,61 @@ inputbar {
     border-color: @border-col;
     border-radius: 12px;
     padding: 11px 18px;
-    margin: 0px 160px;
     spacing: 12px;
-    children: [ prompt, entry ];
-}
-
-prompt {
-    font: "FontAwesome 12";
-    text-color: @accent;
+    children: [ entry ];
 }
 
 entry {
     font: "Inter Medium 11";
-    placeholder: "Buscar en Launchpad...";
+    placeholder: "Buscar aplicaciones…";
     placeholder-color: @fg-muted;
 }
 
 listview {
-    columns: 5;
-    lines: 3;
+    columns: 1;
+    lines: 6;
     fixed-height: true;
-    scrollbar: false;
-    spacing: 14px;
+    scrollbar: true;
+    spacing: 4px;
 }
 
 element {
-    orientation: vertical;
-    padding: 16px 10px;
-    border-radius: 16px;
+    padding: 8px 10px;
+    border-radius: 10px;
     spacing: 10px;
 }
 
-element selected {
+element selected.normal, element selected.active, element selected.urgent {
     background-color: @accent-bg;
     border: 1px;
     border-color: @accent;
-    text-color: #18181B;
+    text-color: @accent-fg;
 }
 
 element-icon {
-    size: 56px;
-    horizontal-align: 0.5;
+    size: 26px;
 }
 
 element-text {
-    font: "Inter Medium 9.5";
-    horizontal-align: 0.5;
+    font: "Inter Medium 10.5";
     vertical-align: 0.5;
+}
+
+element-text, element-icon {
+    background-color: inherit;
+    text-color: inherit;
+}
+
+@media (max-width: 460px) {
+    window { width: 90%; }
+}
+
+@media (max-height: 460px) {
+    listview { lines: 5; }
+}
+
+scrollbar {
+    handle-color: @accent;
+    handle-width: 4px;
+    border-radius: 2px;
 }

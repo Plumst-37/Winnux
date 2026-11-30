@@ -97,9 +97,10 @@ def rounded_rect_path(cr, x, y, w, h, r):
 
 
 class MinimalSplashWindow(Gtk.Window):
-    def __init__(self, app_name, stop_file, opened_flag, exe_path):
+    def __init__(self, app_name, stop_file, opened_flag, exe_path, status):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.app_name = app_name
+        self.status = status or "Iniciando entorno Windows…"
         self.stop_file = stop_file
         self.opened_flag = opened_flag
         self.exe_pixbuf = extract_exe_icon(exe_path)
@@ -109,7 +110,9 @@ class MinimalSplashWindow(Gtk.Window):
         self.radius = 18.0
 
         self.before_wids = set(get_window_ids().keys())
-        self.start_time = time.time()
+        self.start_time = time.monotonic()
+        self.next_window_check = 0.9
+        self.max_visible_time = 90.0 if status else 30.0
         self.frame = 0
         self.alpha = 0.0
         self.scale = 0.95
@@ -210,7 +213,7 @@ class MinimalSplashWindow(Gtk.Window):
         cr.set_font_size(10.5)
         cr.set_source_rgba(161 / 255.0, 161 / 255.0, 170 / 255.0, 0.92 * self.alpha)
         cr.move_to(tx, 60.0)
-        cr.show_text("Iniciando entorno Windows...")
+        cr.show_text(self.status)
 
         # Barra de progreso única ultradelgada (3px) integrada suavemente en la parte inferior
         bar_x, bar_y = 22.0, self.height - 16.0
@@ -230,7 +233,7 @@ class MinimalSplashWindow(Gtk.Window):
         return False
 
     def on_tick(self):
-        elapsed = time.time() - self.start_time
+        elapsed = time.monotonic() - self.start_time
         self.frame += 1
 
         if self.closing:
@@ -245,9 +248,10 @@ class MinimalSplashWindow(Gtk.Window):
             if self.scale < 1.0:
                 self.scale = min(1.0, self.scale + 0.008)
 
-            if elapsed > 30.0 or (self.stop_file and os.path.exists(self.stop_file)):
+            if elapsed > self.max_visible_time or (self.stop_file and os.path.exists(self.stop_file)):
                 self.closing = True
-            elif elapsed > 0.9:
+            elif elapsed >= self.next_window_check:
+                self.next_window_check = elapsed + 0.25
                 cur_wids = get_window_ids()
                 for wid, title in cur_wids.items():
                     if wid not in self.before_wids and not is_system_window(wid, title):
@@ -273,7 +277,8 @@ def main():
     opened_flag = sys.argv[3] if len(sys.argv) > 3 else ""
     exe_path = sys.argv[4] if len(sys.argv) > 4 else ""
 
-    MinimalSplashWindow(app_name, stop_file, opened_flag, exe_path)
+    status = sys.argv[5] if len(sys.argv) > 5 else ""
+    MinimalSplashWindow(app_name, stop_file, opened_flag, exe_path, status)
     Gtk.main()
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Winnux — Configuración del Sistema completa estilo Apple / Windows (GTK3 ultraligera)."""
+"""Winnux — Configuración del escritorio Winnux."""
 
 import os
 import re
@@ -112,39 +112,38 @@ def get_battery_status():
     return None
 
 
+PALETTES = {
+    "dark": ("#171b26", "#141824", "#232a39", "#2a3245", "#304372",
+             "#343d52", "#f3f5fa", "#aeb9ce", "#afc4ff", "#1a2851", "#c6d5ff"),
+    "light": ("#f5f7fd", "#e7edfa", "#ffffff", "#edf2fd", "#d8e4ff",
+              "#cdd7eb", "#1c2741", "#52617c", "#334d9c", "#ffffff", "#405bb0"),
+}
+
 CSS = b"""
-window {
-    background-color: #161618;
-    color: #F4F4F5;
+.winnux-settings {
+    background-color: @base;
+    color: @text;
     font-family: "Inter", "Noto Sans", sans-serif;
 }
 .sidebar {
-    background-color: #111113;
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    background-color: @sidebar;
+    border-right: 1px solid @border;
 }
-.profile-card {
-    background-color: #1A1A1E;
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 11px;
-    padding: 10px 12px;
-    margin: 12px 12px 6px 12px;
-}
-.brand-title {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: #FAFAFA;
-}
-.brand-sub {
-    font-size: 11px;
-    color: #8E8E98;
+.winnux-settings headerbar {
+    background-image: none;
+    background-color: @base;
+    color: @text;
+    border-bottom: 1px solid @border;
+    box-shadow: none;
+    padding: 2px 12px;
 }
 entry.search-box {
-    background-color: #1D1D21;
-    color: #F4F4F5;
-    border: 1px solid rgba(255, 255, 255, 0.09);
+    background-color: @input;
+    color: @text;
+    border: 1px solid @border;
     border-radius: 8px;
     padding: 6px 10px;
-    margin: 4px 12px 8px 12px;
+    margin: 12px 12px 8px;
     font-size: 12.5px;
 }
 list.nav-list {
@@ -154,68 +153,70 @@ list.nav-list row {
     border-radius: 9px;
     margin: 2px 10px;
     padding: 7px 10px;
-    color: #C4C4CC;
+    color: @text;
     font-size: 12.5px;
     font-weight: 500;
 }
 list.nav-list row:hover {
-    background-color: rgba(255, 255, 255, 0.05);
+    background-color: @surface;
 }
 list.nav-list row:selected {
-    background-color: rgba(255, 255, 255, 0.13);
-    color: #FFFFFF;
+    background-color: @selected;
+    color: @text;
     font-weight: 600;
 }
 .page-title {
     font-size: 20px;
     font-weight: 700;
-    color: #FAFAFA;
+    color: @text;
 }
 .page-desc {
     font-size: 12px;
-    color: #9A9AA4;
+    color: @muted;
 }
 .section-hdr {
     font-size: 11.5px;
     font-weight: 700;
-    color: #8E8E98;
+    color: @muted;
     margin-top: 4px;
 }
 .card {
-    background-color: #1E1E22;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background-color: @surface;
+    border: 1px solid @border;
     border-radius: 12px;
-    padding: 14px 16px;
+    padding: 12px;
 }
 .row-title {
     font-size: 13px;
     font-weight: 600;
-    color: #F4F4F5;
+    color: @text;
 }
 .row-sub {
     font-size: 11.5px;
-    color: #9A9AA4;
+    color: @muted;
 }
 .info-val {
     font-size: 12.5px;
-    color: #E4E4E7;
+    color: @text;
     font-weight: 500;
 }
 button.pill-btn {
-    background-color: #27272C;
-    color: #F4F4F5;
-    border: 1px solid rgba(255, 255, 255, 0.10);
+    background-image: none;
+    background-color: @input;
+    color: @text;
+    border: 1px solid @border;
     border-radius: 8px;
-    padding: 6px 14px;
+    padding: 6px 10px;
     font-size: 12.5px;
     font-weight: 600;
 }
 button.pill-btn:hover {
-    background-color: #323238;
+    background-color: @selected;
 }
 button.accent-btn {
-    background-color: #F4F4F5;
-    color: #111113;
+    background-image: none;
+    background-color: @accent;
+    color: @on_accent;
     border: none;
     border-radius: 8px;
     padding: 7px 16px;
@@ -223,16 +224,16 @@ button.accent-btn {
     font-weight: 700;
 }
 button.accent-btn:hover {
-    background-color: #FFFFFF;
+    background-color: @accent_hover;
 }
 switch {
-    background-color: #2E2E35;
+    background-color: @input;
     border-radius: 14px;
     min-width: 44px;
     min-height: 22px;
 }
 switch:checked {
-    background-color: #34D399;
+    background-color: @accent;
 }
 switch slider {
     background-color: #FFFFFF;
@@ -242,12 +243,12 @@ switch slider {
     margin: 2px;
 }
 scale trough {
-    background-color: #2C2C32;
+    background-color: @input;
     border-radius: 6px;
     min-height: 6px;
 }
 scale highlight {
-    background-color: #F4F4F5;
+    background-color: @accent;
     border-radius: 6px;
 }
 scale slider {
@@ -257,53 +258,41 @@ scale slider {
     min-height: 14px;
 }
 progressbar trough {
-    background-color: #2A2A30;
+    background-color: @input;
     border-radius: 5px;
     min-height: 7px;
 }
 progressbar progress {
-    background-color: #34D399;
+    background-color: @accent;
     border-radius: 5px;
 }
 """
 
 
-class LumaSettingsApp(Gtk.Window):
+class SettingsApp(Gtk.Window):
     def __init__(self):
         super().__init__(title="Configuración — Winnux")
-        self.set_default_size(920, 610)
+        area = self.get_display().get_primary_monitor().get_workarea()
+        self.set_default_size(min(860, area.width - 28), min(620, area.height - 28))
+        self.get_style_context().add_class("winnux-settings")
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("preferences-system")
+        header = Gtk.HeaderBar(title="Configuración de Winnux", show_close_button=True)
+        self.set_titlebar(header)
 
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS)
+        self.provider = Gtk.CssProvider()
+        self.apply_palette(read_state()["THEME"])
         Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            Gdk.Screen.get_default(), self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
         self.sys_info = get_system_info()
         root_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.add(root_box)
 
-        # Barra lateral estilo Apple/Windows Settings
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        sidebar.set_size_request(248, -1)
+        sidebar.set_size_request(182, -1)
         sidebar.get_style_context().add_class("sidebar")
-
-        # Tarjeta de usuario
-        prof = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        prof.get_style_context().add_class("profile-card")
-        avatar = Gtk.Image.new_from_icon_name("avatar-default-symbolic", Gtk.IconSize.DND)
-        p_txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        lbl_u = Gtk.Label(label=self.sys_info["user"], xalign=0)
-        lbl_u.get_style_context().add_class("brand-title")
-        lbl_h = Gtk.Label(label=f"{self.sys_info['hostname']} · Winnux", xalign=0)
-        lbl_h.get_style_context().add_class("brand-sub")
-        p_txt.pack_start(lbl_u, False, False, 0)
-        p_txt.pack_start(lbl_h, False, False, 0)
-        prof.pack_start(avatar, False, False, 0)
-        prof.pack_start(p_txt, True, True, 0)
-        sidebar.pack_start(prof, False, False, 0)
 
         # Buscador rápido de ajustes
         self.search_entry = Gtk.SearchEntry()
@@ -325,39 +314,44 @@ class LumaSettingsApp(Gtk.Window):
         self.stack.set_transition_duration(130)
 
         scroll = Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_kinetic_scrolling(True)
         scroll.add(self.stack)
 
         root_box.pack_start(sidebar, False, False, 0)
         root_box.pack_start(scroll, True, True, 0)
 
         pages = [
-            ("system", "Sistema y Almacenamiento", "computer-symbolic",
+            ("system", "Sistema", "computer-symbolic",
              "sistema informacion cpu gpu ram disco almacenamiento actualizaciones", self.build_system_page),
-            ("network", "Wi-Fi y Red", "network-wireless-symbolic",
+            ("network", "Red", "network-wireless-symbolic",
              "wifi red internet ip avion dns", self.build_network_page),
             ("bluetooth", "Bluetooth", "bluetooth-symbolic",
              "bluetooth dispositivos audifonos control", self.build_bluetooth_page),
-            ("appearance", "Apariencia, Barra y Dock", "preferences-desktop-theme-symbolic",
+            ("appearance", "Apariencia", "preferences-desktop-theme-symbolic",
              "tema oscuro claro efectos picom barra arriba abajo dock plank iconos escritorio fondo wallpaper", self.build_appearance_page),
-            ("display", "Pantallas y Luz Nocturna", "video-display-symbolic",
+            ("display", "Pantallas", "video-display-symbolic",
              "pantalla monitor brillo resolucion luz nocturna redshift", self.build_display_page),
             ("sound", "Sonido", "audio-volume-high-symbolic",
              "sonido audio volumen microfono silencio pipewire", self.build_sound_page),
-            ("power", "Batería y Energía", "battery-good-symbolic",
+            ("power", "Energía", "battery-good-symbolic",
              "bateria energia rendimiento ahorro equilibrado suspension", self.build_power_page),
-            ("input", "Teclado, Ratón y Touchpad", "input-keyboard-symbolic",
+            ("input", "Entrada", "input-keyboard-symbolic",
              "teclado raton mouse touchpad atajos velocidad tocar clic", self.build_input_page),
-            ("apps", "Aplicaciones y Sistema", "application-x-executable-symbolic",
+            ("apps", "Aplicaciones", "application-x-executable-symbolic",
              "aplicaciones navegador predeterminado tareas portapapeles inicio", self.build_apps_page),
-            ("windows", "Winnux (Apps Windows)", "wine",
+            ("windows", "Apps de Windows", "wine",
              "windows exe msi wine dxvk gamemode ram version compatibilidad", self.build_windows_page),
         ]
 
         self.rows_meta = []
+        empty = Gtk.Label(label="No hay ajustes que coincidan con la búsqueda")
+        empty.set_line_wrap(True)
+        self.stack.add_named(empty, "no-results")
         for pid, title, icon_name, keywords, builder in pages:
             row = Gtk.ListBoxRow()
             row.page_id = pid
+            row.build_page = builder
             row.keywords = (title + " " + keywords).lower()
             rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             ico = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
@@ -367,7 +361,6 @@ class LumaSettingsApp(Gtk.Window):
             row.add(rbox)
             self.nav_list.add(row)
             self.rows_meta.append(row)
-            self.stack.add_named(builder(), pid)
 
         self.nav_list.set_filter_func(self.filter_nav_row)
         self.nav_list.connect("row-selected", self.on_nav_selected)
@@ -375,6 +368,13 @@ class LumaSettingsApp(Gtk.Window):
 
         self.connect("destroy", Gtk.main_quit)
         self.show_all()
+
+    def apply_palette(self, theme):
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", theme != "light")
+        names = "base sidebar surface input selected border text muted accent on_accent accent_hover".split()
+        palette = PALETTES.get(theme, PALETTES["dark"])
+        definitions = "".join(f"@define-color {name} {value};\n" for name, value in zip(names, palette))
+        self.provider.load_from_data(definitions.encode() + CSS)
 
     def filter_nav_row(self, row):
         q = self.search_entry.get_text().strip().lower()
@@ -387,10 +387,16 @@ class LumaSettingsApp(Gtk.Window):
         for r in self.rows_meta:
             if self.filter_nav_row(r):
                 self.nav_list.select_row(r)
-                break
+                return
+        self.nav_list.unselect_all()
+        self.stack.set_visible_child_name("no-results")
 
     def on_nav_selected(self, _lb, row):
         if row is not None:
+            if self.stack.get_child_by_name(row.page_id) is None:
+                page = row.build_page()
+                self.stack.add_named(page, row.page_id)
+                page.show_all()
             self.stack.set_visible_child_name(row.page_id)
 
     def make_page(self, title, subtitle):
@@ -493,7 +499,8 @@ class LumaSettingsApp(Gtk.Window):
         sw_wifi.connect("notify::active", lambda sw, _: run_bg(["nmcli", "radio", "wifi", "on" if sw.get_active() else "off"]))
         c_net.pack_start(self.make_row("Wi-Fi", "Activa o desactiva la conexión inalámbrica.", sw_wifi), False, False, 0)
 
-        ip_addr = run_cmd(["hostname", "-I"]).split()[0] if run_cmd(["hostname", "-I"]) else "Sin conexión"
+        addresses = run_cmd(["hostname", "-I"]).split()
+        ip_addr = addresses[0] if addresses else "Sin conexión"
         lbl_ip = Gtk.Label(label=ip_addr, xalign=1, selectable=True)
         lbl_ip.get_style_context().add_class("info-val")
         c_net.pack_start(self.make_row("Dirección IP local", "", lbl_ip), False, False, 0)
@@ -538,6 +545,7 @@ class LumaSettingsApp(Gtk.Window):
         def on_theme_toggle(sw, _pspec):
             target = "dark" if sw.get_active() else "light"
             write_state_key("THEME", target)
+            self.apply_palette(target)
             if shutil.which("winnux-theme"):
                 run_bg(["winnux-theme", target])
 
@@ -609,7 +617,7 @@ class LumaSettingsApp(Gtk.Window):
         sc_dock.set_value(cur_dock_sz)
         sc_dock.set_size_request(180, -1)
         sc_dock.connect("value-changed", lambda s: run_bg(["gsettings", "set", "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/", "icon-size", str(int(s.get_value()))]))
-        c_app.pack_start(self.make_row("Tamaño del Dock", "Ajusta el tamaño de los iconos del dock inferior.", sc_dock), False, False, 0)
+        c_app.pack_start(self.make_row("Tamaño del Dock", "Ajusta el tamaño de los iconos del dock.", sc_dock), False, False, 0)
 
         sw_desk = Gtk.Switch()
         sw_desk.set_active(run_cmd(["pgrep", "-x", "nemo-desktop"]) != "")
@@ -677,10 +685,10 @@ class LumaSettingsApp(Gtk.Window):
         sw_night.connect("notify::active", on_night)
         c_disp.pack_start(self.make_row("Luz nocturna", "Tono cálido para reducir fatiga visual de noche.", sw_night), False, False, 0)
 
-        btn_mon = Gtk.Button(label="Configurar pantallas")
+        btn_mon = Gtk.Button(label="Ordenar pantallas…")
         btn_mon.get_style_context().add_class("accent-btn")
         btn_mon.connect("clicked", lambda *_: run_bg(["winnux-displays"] if shutil.which("winnux-displays") else ["arandr"]))
-        c_disp.pack_start(self.make_row("Múltiples monitores", "Orden, resolución y pantalla principal (HDMI / eDP).", btn_mon), False, False, 0)
+        c_disp.pack_start(self.make_row("Múltiples monitores", "Elige la pantalla principal y coloca las demás a su izquierda o derecha.", btn_mon), False, False, 0)
         page.pack_start(c_disp, False, False, 0)
         return page
 
@@ -810,8 +818,8 @@ class LumaSettingsApp(Gtk.Window):
         page = self.make_page("Winnux (Apps Windows)", "Compatibilidad para .exe, .msi, juegos y optimización.")
         c_stat = self.make_card()
         wine_ver = run_cmd(["wine", "--version"]) or "No detectado"
-        has_dxvk = "Activo" if (shutil.which("dxvk-setup") or os.path.isdir("/usr/lib/dxvk")) else "Integrado"
-        has_gm = "Activo" if shutil.which("gamemoderun") else "No instalado"
+        has_dxvk = "Disponible en el sistema" if (shutil.which("dxvk-setup") or os.path.isdir("/usr/lib/dxvk")) else "Sin paquete detectado"
+        has_gm = "Disponible" if shutil.which("gamemoderun") else "No instalado"
         for k, v in (
             ("Motor Wine", wine_ver),
             ("DXVK (DirectX → Vulkan)", has_dxvk),
@@ -823,26 +831,48 @@ class LumaSettingsApp(Gtk.Window):
         page.pack_start(c_stat, False, False, 0)
 
         c_act = self.make_card()
-        btn_exe = Gtk.Button(label="Elegir archivo .exe...")
+        btn_exe = Gtk.Button(label="Elegir archivo…")
         btn_exe.get_style_context().add_class("accent-btn")
 
         def on_pick_exe(_btn):
             dlg = Gtk.FileChooserDialog(title="Seleccionar ejecutable Windows (.exe)", parent=self, action=Gtk.FileChooserAction.OPEN)
-            dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+            dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Abrir con Wine", Gtk.ResponseType.APPLY, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+            dedicated_response = 1
+            adapters = run_cmd(["env", "LC_ALL=C", "switcherooctl", "list"]) if shutil.which("switcherooctl") else ""
+            has_dedicated = re.search(r"^\s*Default:[ \t]+no[ \t]*$", adapters, re.MULTILINE)
+            if has_dedicated or os.path.isdir("/proc/driver/nvidia/gpus"):
+                dlg.add_button("Wine con GPU dedicada", dedicated_response)
             flt = Gtk.FileFilter()
-            flt.set_name("Ejecutables Windows (*.exe, *.msi)")
-            flt.add_pattern("*.exe")
-            flt.add_pattern("*.EXE")
-            flt.add_pattern("*.msi")
+            flt.set_name("Archivos Windows (.exe, .msi, .bat, .cmd, .lnk)")
+            for extension in ("exe", "msi", "bat", "cmd", "lnk"):
+                flt.add_pattern(f"*.{extension}")
+                flt.add_pattern(f"*.{extension.upper()}")
             dlg.add_filter(flt)
-            if dlg.run() == Gtk.ResponseType.OK:
-                exe_path = dlg.get_filename()
-                if exe_path:
-                    run_bg(["winnux-win-run", "--reconfigure", exe_path])
+            response = dlg.run()
+            exe_path = dlg.get_filename()
+            if exe_path and response in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY, dedicated_response):
+                options = []
+                if response != Gtk.ResponseType.OK:
+                    options.append("--wine")
+                if response == dedicated_response:
+                    options.append("--dedicated")
+                run_bg(["winnux-win-run", "--reconfigure", *options, "--", exe_path])
             dlg.destroy()
 
         btn_exe.connect("clicked", on_pick_exe)
         c_act.pack_start(self.make_row("Configurar un programa Windows", "Cambia la versión de Windows (Win 10 / 7 / XP) de cualquier .exe.", btn_exe), False, False, 0)
+
+        btn_logs = Gtk.Button(label="Abrir diagnósticos")
+        btn_logs.get_style_context().add_class("pill-btn")
+
+        def open_logs(_btn):
+            cache_dir = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+            log_dir = os.path.join(cache_dir, "winnux", "windows")
+            os.makedirs(log_dir, exist_ok=True)
+            run_bg(["xdg-open", log_dir])
+
+        btn_logs.connect("clicked", open_logs)
+        c_act.pack_start(self.make_row("Diagnósticos", "Consulta el registro de cada intento de ejecución.", btn_logs), False, False, 0)
 
         btn_mime = Gtk.Button(label="Reparar doble clic .exe")
         btn_mime.get_style_context().add_class("pill-btn")
@@ -884,7 +914,7 @@ class LumaSettingsApp(Gtk.Window):
 def main():
     if not os.environ.get("DISPLAY"):
         return
-    LumaSettingsApp()
+    SettingsApp()
     Gtk.main()
 
 

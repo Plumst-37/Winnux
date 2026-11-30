@@ -1,4 +1,4 @@
-# Winnux-Dark Openbox Theme (Midnight Plum / macOS Dark)
+# Tema Winnux Dark para Openbox
 border.width: 1
 padding.width: 8
 padding.height: 7
@@ -6,18 +6,18 @@ window.client.padding.width: 0
 window.client.padding.height: 0
 window.handle.width: 0
 
-window.active.border.color: #27272A
-window.inactive.border.color: #1F1F23
+window.active.border.color: #343D52
+window.inactive.border.color: #242C3E
 
 window.active.title.bg: flat solid
-window.active.title.bg.color: #18181B
+window.active.title.bg.color: #171B26
 window.inactive.title.bg: flat solid
-window.inactive.title.bg.color: #141417
+window.inactive.title.bg.color: #141824
 
 window.active.label.bg: parentrelative
 window.active.label.text.color: #F8FAFC
 window.inactive.label.bg: parentrelative
-window.inactive.label.text.color: #71717A
+window.inactive.label.text.color: #AEB9CE
 window.label.text.justify: center
 
 # Botones tipo semáforo macOS
@@ -52,38 +52,38 @@ window.active.button.toggled.unpressed.image.color: #27c93f
 window.active.button.toggled.hover.image.color: #1fb334
 window.active.button.toggled.pressed.image.color: #1a942b
 
-window.inactive.button.unpressed.image.color: #3E3659
-window.inactive.button.hover.image.color: #7D7499
+window.inactive.button.unpressed.image.color: #78849B
+window.inactive.button.hover.image.color: #BBC7DE
 
 # Menú contextual
 menu.border.width: 1
-menu.border.color: #27272A
+menu.border.color: #343D52
 menu.overlap.x: -4
 menu.overlap.y: 0
 menu.title.bg: flat solid
-menu.title.bg.color: #18181B
-menu.title.text.color: #A1A1AA
+menu.title.bg.color: #171B26
+menu.title.text.color: #AEB9CE
 menu.title.text.justify: left
 menu.items.bg: flat solid
-menu.items.bg.color: #18181B
+menu.items.bg.color: #171B26
 menu.items.text.color: #F8FAFC
-menu.items.disabled.text.color: #71717A
+menu.items.disabled.text.color: #AEB9CE
 menu.items.active.bg: flat solid
-menu.items.active.bg.color: #E4E4E7
-menu.items.active.text.color: #18181B
-menu.separator.color: #27272A
+menu.items.active.bg.color: #AFC4FF
+menu.items.active.text.color: #171B26
+menu.separator.color: #343D52
 menu.separator.width: 1
 menu.separator.padding.width: 8
 menu.separator.padding.height: 4
 
 # OSD (Alt+Tab)
 osd.bg: flat solid
-osd.bg.color: #18181B
+osd.bg.color: #171B26
 osd.border.width: 1
-osd.border.color: #E4E4E7
+osd.border.color: #AFC4FF
 osd.label.bg: parentrelative
 osd.label.text.color: #F8FAFC
 osd.hilight.bg: flat solid
-osd.hilight.bg.color: #E4E4E7
+osd.hilight.bg.color: #AFC4FF
 osd.unhilight.bg: flat solid
-osd.unhilight.bg.color: #27272A
+osd.unhilight.bg.color: #343D52

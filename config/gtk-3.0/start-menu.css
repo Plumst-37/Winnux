@@ -1,0 +1,108 @@
+.start-menu {
+    background-color: #171b26;
+    color: #f3f5fa;
+    border: 1px solid #343d52;
+}
+
+.start-menu.rounded {
+    border-radius: 16px;
+}
+
+.start-menu .search-label {
+    font-weight: 700;
+    font-size: 14px;
+}
+
+.start-menu .start-actions {
+    border-top: 1px solid alpha(currentColor, 0.2);
+    padding-top: 10px;
+}
+
+.start-menu.light {
+    background-color: #f5f7fd;
+    color: #1c2741;
+    border-color: #cdd7eb;
+}
+
+.start-menu entry,
+.start-menu combobox button,
+.start-menu button {
+    border-radius: 9px;
+    min-height: 31px;
+}
+
+.start-menu combobox button,
+.start-menu .start-actions button {
+    background-image: none;
+    background-color: #232a39;
+    color: #f3f5fa;
+    border-color: #343d52;
+    box-shadow: none;
+}
+
+.start-menu combobox button:hover,
+.start-menu .start-actions button:hover {
+    background-color: #304372;
+}
+
+.start-menu.light combobox button,
+.start-menu.light .start-actions button {
+    background-color: #e7edfa;
+    color: #1c2741;
+    border-color: #cdd7eb;
+}
+
+.start-menu.light combobox button:hover,
+.start-menu.light .start-actions button:hover {
+    background-color: #d8e4ff;
+}
+
+.start-menu .start-actions button:disabled {
+    opacity: 0.55;
+}
+
+.start-menu list {
+    background-color: transparent;
+    color: inherit;
+}
+
+.start-menu row {
+    border-radius: 9px;
+    padding: 7px 10px;
+    margin: 1px 2px;
+}
+
+.start-menu row:hover,
+.start-menu row:selected {
+    background-color: #304372;
+    color: #ffffff;
+}
+
+.start-menu.light row:hover,
+.start-menu.light row:selected {
+    background-color: #d8e4ff;
+    color: #172951;
+}
+
+.start-menu .error-message {
+    padding: 6px;
+}
+
+.calendar-panel calendar {
+    background-color: #232a39;
+    color: #f3f5fa;
+    border: 1px solid #343d52;
+    border-radius: 10px;
+    padding: 8px;
+}
+
+.calendar-panel.light calendar {
+    background-color: #ffffff;
+    color: #1c2741;
+    border-color: #cdd7eb;
+}
+
+.calendar-panel calendar:selected {
+    background-color: #304372;
+    color: #ffffff;
+}

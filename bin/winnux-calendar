@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Calendario del reloj del escritorio Winnux."""
+from datetime import date
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+CONFIG = Path.home() / ".config" / "winnux"
+DAYS = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+          "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+
+
+class CalendarWindow(Gtk.ApplicationWindow):
+    def __init__(self, application):
+        super().__init__(application=application, title="Calendario de Winnux")
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_keep_above(True)
+        self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+        self.connect("key-press-event", self.on_key)
+        self.connect("focus-out-event", self.on_focus_out)
+        self.connect("map-event", self.place)
+
+        state = CONFIG / "state.conf"
+        light = state.is_file() and 'THEME="light"' in state.read_text().splitlines()
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", not light)
+        style = self.get_style_context()
+        style.add_class("start-menu")
+        style.add_class("calendar-panel")
+        if light:
+            style.add_class("light")
+        screen = self.get_screen()
+        if screen.is_composited() and screen.get_rgba_visual():
+            self.set_visual(screen.get_rgba_visual())
+            style.add_class("rounded")
+        css = CONFIG / "gtk-3.0" / "start-menu.css"
+        if css.is_file():
+            provider = Gtk.CssProvider()
+            provider.load_from_path(str(css))
+            Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, border_width=14)
+        heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.today = date.today()
+        label = Gtk.Label(
+            label=f"{DAYS[self.today.weekday()]}, {self.today.day} de {MONTHS[self.today.month - 1]}",
+            xalign=0,
+        )
+        label.get_style_context().add_class("search-label")
+        heading.pack_start(label, True, True, 0)
+        today = Gtk.Button(label="Hoy")
+        today.connect("clicked", self.show_today)
+        heading.pack_end(today, False, False, 0)
+        box.pack_start(heading, False, False, 0)
+        self.calendar = Gtk.Calendar()
+        box.pack_start(self.calendar, True, True, 0)
+        self.show_today()
+        self.add(box)
+        self.show_all()
+
+    def show_today(self, *_):
+        self.calendar.select_month(self.today.month - 1, self.today.year)
+        self.calendar.select_day(self.today.day)
+
+    def place(self, *_):
+        display = self.get_display()
+        _, x, y = display.get_default_seat().get_pointer().get_position()
+        area = display.get_monitor_at_point(x, y).get_workarea()
+        width, height = self.get_size()
+        bar = CONFIG / "polybar" / "config.ini"
+        bottom = bar.is_file() and "bottom = true" in bar.read_text()
+        top = area.y + area.height - height - 10 if bottom else area.y + 10
+        self.move(area.x + area.width - width - 12, top)
+
+    def on_key(self, _window, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.destroy()
+            return True
+        return False
+
+    def on_focus_out(self, *_):
+        GLib.idle_add(self.close_if_inactive)
+
+    def close_if_inactive(self):
+        if not self.is_active():
+            self.destroy()
+        return GLib.SOURCE_REMOVE
+
+
+def activate(application):
+    window = application.get_active_window() or CalendarWindow(application)
+    window.present()
+
+
+if __name__ == "__main__":
+    app = Gtk.Application(application_id="org.winnux.Calendar", flags=Gio.ApplicationFlags.FLAGS_NONE)
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

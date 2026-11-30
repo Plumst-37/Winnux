@@ -20,7 +20,7 @@ if __name__ == "__main__" and "--daemon" not in sys.argv:
             pass
 
 from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QColor, QCursor, QGuiApplication
 from PySide6.QtQuick import QQuickView
 
 CONFIG_DIR = os.path.expanduser("~/.config/winnux")
@@ -450,6 +450,11 @@ class ControlBackend(QObject):
         self.closeWindow()
 
     @Slot()
+    def openSettings(self) -> None:
+        subprocess.Popen(["winnux-settings"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
     def openPower(self) -> None:
         subprocess.Popen(["winnux-power"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.closeWindow()
@@ -496,12 +501,39 @@ if __name__ == "__main__":
     view.rootContext().setContextProperty("backend", backend)
     view.setSource(QUrl.fromLocalFile(QML_FILE))
 
-    def position_and_show() -> None:
-        screen = app.primaryScreen()
+    panel_at_bottom = False
+
+    def anchor_panel() -> None:
+        screen = view.screen()
         if screen:
             geom = screen.availableGeometry()
-            view.setPosition(geom.x() + geom.width() - 392, geom.y() + 36)
+            view.setPosition(
+                geom.x() + geom.width() - view.width() - 12,
+                geom.y() + geom.height() - view.height() - 12 if panel_at_bottom else geom.y() + 12,
+            )
+
+    view.heightChanged.connect(anchor_panel)
+    view.widthChanged.connect(anchor_panel)
+
+    def position_and_show() -> None:
+        global panel_at_bottom
+        try:
+            with open(os.path.join(CONFIG_DIR, "polybar", "config.ini"), encoding="utf-8") as config:
+                panel_at_bottom = "bottom = true" in config.read()
+        except OSError:
+            panel_at_bottom = False
+        screen = app.screenAt(QCursor.pos()) or app.primaryScreen()
+        panel = view.rootObject()
+        if panel is None:
+            return
+        panel.setProperty("lightTheme", read_state().get("THEME") == "light")
+        if screen:
+            view.setScreen(screen)
+            geom = screen.availableGeometry()
+            panel.setProperty("availableWidth", max(1, geom.width() - 24))
+            panel.setProperty("availableHeight", max(1, geom.height() - 24))
         backend.panelOpened.emit()
+        anchor_panel()
         view.show()
         view.requestActivate()
         backend.refreshAsync()

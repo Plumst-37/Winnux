@@ -4,13 +4,28 @@ import QtQuick.Layouts 1.15
 
 Rectangle {
     id: root
-    width: 376
-    height: mainLayout.implicitHeight + 32
+    width: Math.min(392, availableWidth)
+    height: Math.min(availableHeight, mainLayout.implicitHeight + 32)
+    property int availableWidth: 392
+    property int availableHeight: 720
     radius: 20
     antialiasing: true
-    color: "#D61C1C1E"
+    color: lightTheme ? "#F5F7FD" : "#171B26"
     border.width: 1
-    border.color: "#1AFFFFFF"
+    border.color: lightTheme ? "#CDD7EB" : "#343D52"
+
+    property bool lightTheme: false
+    readonly property color textColor: lightTheme ? "#1C2741" : "#F3F5FA"
+    readonly property color mutedText: lightTheme ? "#52617C" : "#AEB9CE"
+    readonly property color secondaryText: lightTheme ? "#3D4D6B" : "#D4DCEC"
+    readonly property color inputColor: lightTheme ? "#E2E9F9" : "#121622"
+    readonly property color surfaceColor: lightTheme ? "#E7EDFA" : "#232A39"
+    readonly property color accentText: lightTheme ? "#334D9C" : "#AFC4FF"
+    readonly property color dangerColor: lightTheme ? "#B12545" : "#FF9CA9"
+
+    function tint(alpha) {
+        return lightTheme ? Qt.rgba(0.10, 0.18, 0.34, alpha) : Qt.rgba(1, 1, 1, alpha)
+    }
 
     property string currentPage: "main"
     property string pendingSsid: ""
@@ -21,20 +36,13 @@ Rectangle {
         function onPanelOpened() {
             root.currentPage = "main"
             root.pendingSsid = ""
-            root.opacity = 1
-            root.scale = 1.0
+            root.showPassword = false
+            panelScroll.contentY = 0
+            root.forceActiveFocus()
         }
     }
 
-    opacity: 0
-    scale: 0.96
-    Component.onCompleted: {
-        opacity = 1
-        scale = 1.0
-    }
-    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-    Behavior on scale { SpringAnimation { spring: 4.5; damping: 0.35 } }
-    Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    onCurrentPageChanged: panelScroll.contentY = 0
 
     Keys.onEscapePressed: {
         if (root.currentPage !== "main") {
@@ -44,12 +52,23 @@ Rectangle {
         }
     }
 
+    Flickable {
+        id: panelScroll
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: mainLayout.implicitHeight + 32
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+    }
+
     Item {
         id: mainLayout
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: 16
+        parent: panelScroll.contentItem
+        x: 16
+        y: 16
+        width: Math.max(0, panelScroll.width - 32)
         implicitHeight: currentPage === "main" ? mainCol.implicitHeight : (currentPage === "wifi" ? wifiCol.implicitHeight : btCol.implicitHeight)
 
         // ==================== PÁGINA PRINCIPAL ====================
@@ -58,9 +77,7 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             spacing: 12
-            visible: opacity > 0.01
-            opacity: root.currentPage === "main" ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            visible: root.currentPage === "main"
 
             // 1. Cabecera minimalista
             RowLayout {
@@ -69,7 +86,8 @@ Rectangle {
 
                 Text {
                     text: "Centro de Acción"
-                    color: "#F8FAFC"
+                    elide: Text.ElideRight
+                    color: root.textColor
                     font.family: "Inter"
                     font.pixelSize: 15
                     font.weight: Font.Bold
@@ -79,9 +97,9 @@ Rectangle {
                 Rectangle {
                     visible: backend.batteryText !== ""
                     radius: 999
-                    color: "#0FFFFFFF"
+                    color: root.tint(0.06)
                     border.width: 1
-                    border.color: "#1FFFFFFF"
+                    border.color: root.tint(0.12)
                     implicitHeight: 28
                     implicitWidth: batLbl.implicitWidth + 16
 
@@ -89,7 +107,7 @@ Rectangle {
                         id: batLbl
                         anchors.centerIn: parent
                         text: backend.batteryText
-                        color: "#F8FAFC"
+                        color: root.textColor
                         font.family: "FontAwesome, Inter"
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
@@ -98,12 +116,20 @@ Rectangle {
 
                 HeaderIconBtn {
                     iconText: ""
+                    accessibleLabel: "Pantallas"
                     onClicked: backend.openDisplays()
                 }
 
                 HeaderIconBtn {
+                    iconText: ""
+                    accessibleLabel: "Configuración"
+                    onClicked: backend.openSettings()
+                }
+
+                HeaderIconBtn {
                     iconText: ""
-                    iconColor: "#FB7185"
+                    accessibleLabel: "Energía"
+                    iconColor: root.dangerColor
                     onClicked: backend.openPower()
                 }
             }
@@ -166,9 +192,9 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 radius: 16
-                color: "#0FFFFFFF"
+                color: root.tint(0.06)
                 border.width: 1
-                border.color: "#1FFFFFFF"
+                border.color: root.tint(0.12)
                 implicitHeight: slidersCol.implicitHeight + 24
 
                 ColumnLayout {
@@ -204,9 +230,9 @@ Rectangle {
                 Layout.fillWidth: true
                 height: 36
                 radius: 999
-                color: "#0FFFFFFF"
+                color: root.tint(0.06)
                 border.width: 1
-                border.color: "#1FFFFFFF"
+                border.color: root.tint(0.12)
 
                 property var keys: ["power-saver", "balanced", "performance"]
                 property var labels: ["Ahorro", "Equilibrado", "Rendimiento"]
@@ -218,7 +244,7 @@ Rectangle {
                     width: (parent.width - 6) / 3
                     x: 3 + parent.activeIdx * width
                     radius: 999
-                    color: "#E4E4E7"
+                    color: "#AFC4FF"
                     Behavior on x { SpringAnimation { spring: 4.5; damping: 0.35 } }
                 }
 
@@ -235,7 +261,7 @@ Rectangle {
                             Text {
                                 anchors.centerIn: parent
                                 text: parent.parent.parent.labels[index]
-                                color: parent.parent.parent.activeIdx === index ? "#1C1C1E" : "#A1A1AA"
+                                color: parent.parent.parent.activeIdx === index ? "#1C1C1E" : root.mutedText
                                 font.family: "Inter"
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
@@ -261,7 +287,7 @@ Rectangle {
                     Layout.fillWidth: true
                     Text {
                         text: "Notificaciones"
-                        color: "#A1A1AA"
+                        color: root.mutedText
                         font.family: "Inter"
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
@@ -269,7 +295,7 @@ Rectangle {
                     }
                     Text {
                         text: "Limpiar"
-                        color: "#E4E4E7"
+                        color: root.accentText
                         font.family: "Inter"
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
@@ -286,9 +312,9 @@ Rectangle {
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 12
-                        color: "#0FFFFFFF"
+                        color: root.tint(0.06)
                         border.width: 1
-                        border.color: "#1FFFFFFF"
+                        border.color: root.tint(0.12)
                         implicitHeight: nCol.implicitHeight + 14
 
                         Rectangle {
@@ -298,7 +324,7 @@ Rectangle {
                             anchors.leftMargin: 6
                             anchors.verticalCenter: parent.verticalCenter
                             radius: 2
-                            color: "#E4E4E7"
+                            color: "#AFC4FF"
                         }
 
                         ColumnLayout {
@@ -313,7 +339,7 @@ Rectangle {
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.title
-                                color: "#F8FAFC"
+                                color: root.textColor
                                 font.family: "Inter"
                                 font.pixelSize: 12
                                 font.weight: Font.DemiBold
@@ -323,7 +349,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 visible: modelData.body !== ""
                                 text: modelData.body
-                                color: "#A1A1AA"
+                                color: root.mutedText
                                 font.family: "Inter"
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
@@ -340,9 +366,7 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             spacing: 10
-            visible: opacity > 0.01
-            opacity: root.currentPage === "wifi" ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            visible: root.currentPage === "wifi"
 
             RowLayout {
                 Layout.fillWidth: true
@@ -356,7 +380,7 @@ Rectangle {
                 }
                 Text {
                     text: "Wi-Fi"
-                    color: "#F8FAFC"
+                    color: root.textColor
                     font.family: "Inter"
                     font.pixelSize: 15
                     font.weight: Font.Bold
@@ -385,7 +409,7 @@ Rectangle {
                     Text {
                         visible: !backend.wifiOn
                         text: "Wi-Fi desactivado"
-                        color: "#A1A1AA"
+                        color: root.mutedText
                         font.family: "Inter"
                         font.pixelSize: 12
                     }
@@ -400,9 +424,9 @@ Rectangle {
                                 Layout.fillWidth: true
                                 height: 38
                                 radius: 12
-                                color: modelData.inUse ? "#29FFFFFF" : (netMouse.containsMouse ? "#1CFFFFFF" : "#0FFFFFFF")
+                                color: modelData.inUse ? root.tint(0.16) : (netMouse.containsMouse ? root.tint(0.11) : root.tint(0.06))
                                 border.width: 1
-                                border.color: modelData.inUse ? "#E4E4E7" : "#1FFFFFFF"
+                                border.color: modelData.inUse ? "#AFC4FF" : root.tint(0.12)
                                 scale: netMouse.pressed ? 0.98 : 1.0
                                 Behavior on color { ColorAnimation { duration: 150 } }
                                 Behavior on scale { SpringAnimation { spring: 5; damping: 0.32 } }
@@ -413,7 +437,7 @@ Rectangle {
                                     spacing: 8
                                     Text {
                                         text: (modelData.inUse ? "✔  " : "  ") + modelData.ssid
-                                        color: "#F8FAFC"
+                                        color: root.textColor
                                         font.family: "FontAwesome, Inter"
                                         font.pixelSize: 12
                                         elide: Text.ElideRight
@@ -421,7 +445,7 @@ Rectangle {
                                     }
                                     Text {
                                         text: (modelData.inUse ? "Conectado" : (modelData.saved ? "Guardada" : modelData.signal + "%")) + (modelData.locked ? " " : "")
-                                        color: modelData.inUse ? "#D4D4D8" : "#A1A1AA"
+                                        color: modelData.inUse ? root.secondaryText : root.mutedText
                                         font.family: "FontAwesome, Inter"
                                         font.pixelSize: 11
                                     }
@@ -448,7 +472,7 @@ Rectangle {
                             HeaderIconBtn {
                                 visible: modelData.inUse
                                 iconText: ""
-                                iconColor: "#FB7185"
+                                iconColor: root.dangerColor
                                 onClicked: backend.disconnectWifi(modelData.ssid)
                             }
                             HeaderIconBtn {
@@ -465,9 +489,9 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: root.pendingSsid !== ""
                 radius: 16
-                color: "#0FFFFFFF"
+                color: root.tint(0.06)
                 border.width: 1
-                border.color: "#E4E4E7"
+                border.color: "#AFC4FF"
                 implicitHeight: authCol.implicitHeight + 20
 
                 ColumnLayout {
@@ -478,7 +502,7 @@ Rectangle {
 
                     Text {
                         text: "Contraseña para «" + root.pendingSsid + "»"
-                        color: "#F8FAFC"
+                        color: root.textColor
                         font.family: "Inter"
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
@@ -493,9 +517,9 @@ Rectangle {
                             Layout.fillWidth: true
                             height: 34
                             radius: 12
-                            color: "#CC09090B"
+                            color: root.inputColor
                             border.width: 1
-                            border.color: passField.activeFocus ? "#E4E4E7" : "#1FFFFFFF"
+                            border.color: passField.activeFocus ? "#AFC4FF" : root.tint(0.12)
 
                             TextInput {
                                 id: passField
@@ -503,7 +527,7 @@ Rectangle {
                                 anchors.margins: 8
                                 verticalAlignment: TextInput.AlignVCenter
                                 echoMode: root.showPassword ? TextInput.Normal : TextInput.Password
-                                color: "#F8FAFC"
+                                color: root.textColor
                                 font.family: "Inter"
                                 font.pixelSize: 12
                                 onAccepted: {
@@ -548,7 +572,7 @@ Rectangle {
             Text {
                 visible: backend.wifiStatus !== ""
                 text: backend.wifiStatus
-                color: "#D4D4D8"
+                color: root.secondaryText
                 font.family: "Inter"
                 font.pixelSize: 11
                 elide: Text.ElideRight
@@ -568,9 +592,7 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             spacing: 10
-            visible: opacity > 0.01
-            opacity: root.currentPage === "bt" ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            visible: root.currentPage === "bt"
 
             RowLayout {
                 Layout.fillWidth: true
@@ -581,7 +603,7 @@ Rectangle {
                 }
                 Text {
                     text: "Bluetooth"
-                    color: "#F8FAFC"
+                    color: root.textColor
                     font.family: "Inter"
                     font.pixelSize: 15
                     font.weight: Font.Bold
@@ -600,7 +622,7 @@ Rectangle {
                 Text {
                     visible: !backend.btOn
                     text: "Bluetooth apagado"
-                    color: "#A1A1AA"
+                    color: root.mutedText
                     font.family: "Inter"
                     font.pixelSize: 12
                 }
@@ -608,7 +630,7 @@ Rectangle {
                 Text {
                     visible: backend.btOn && backend.btList.length === 0
                     text: "Sin dispositivos vinculados"
-                    color: "#A1A1AA"
+                    color: root.mutedText
                     font.family: "Inter"
                     font.pixelSize: 12
                 }
@@ -619,9 +641,9 @@ Rectangle {
                         Layout.fillWidth: true
                         height: 38
                         radius: 12
-                        color: modelData.connected ? "#29FFFFFF" : (btMouse.containsMouse ? "#1CFFFFFF" : "#0FFFFFFF")
+                        color: modelData.connected ? root.tint(0.16) : (btMouse.containsMouse ? root.tint(0.11) : root.tint(0.06))
                         border.width: 1
-                        border.color: modelData.connected ? "#E4E4E7" : "#1FFFFFFF"
+                        border.color: modelData.connected ? "#AFC4FF" : root.tint(0.12)
                         scale: btMouse.pressed ? 0.98 : 1.0
                         Behavior on color { ColorAnimation { duration: 150 } }
                         Behavior on scale { SpringAnimation { spring: 5; damping: 0.32 } }
@@ -631,7 +653,7 @@ Rectangle {
                             anchors.margins: 10
                             Text {
                                 text: "  " + modelData.name
-                                color: "#F8FAFC"
+                                color: root.textColor
                                 font.family: "FontAwesome, Inter"
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
@@ -639,7 +661,7 @@ Rectangle {
                             }
                             Text {
                                 text: modelData.connected ? "Conectado" : "Conectar"
-                                color: modelData.connected ? "#D4D4D8" : "#A1A1AA"
+                                color: modelData.connected ? root.secondaryText : root.mutedText
                                 font.family: "Inter"
                                 font.pixelSize: 11
                             }
@@ -666,15 +688,23 @@ Rectangle {
     // ==================== COMPONENTES REUTILIZABLES ====================
     component HeaderIconBtn: Rectangle {
         property string iconText: ""
-        property color iconColor: "#F8FAFC"
+        property string accessibleLabel: ""
+        property color iconColor: root.textColor
         signal clicked()
+
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: accessibleLabel
+        Accessible.onPressAction: clicked()
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
 
         width: 30
         height: 28
         radius: 12
-        color: mArea.containsMouse ? "#1CFFFFFF" : "#0FFFFFFF"
+        color: mArea.containsMouse ? root.tint(0.11) : root.tint(0.06)
         border.width: 1
-        border.color: "#1FFFFFFF"
+        border.color: activeFocus ? root.accentText : root.tint(0.12)
         scale: mArea.pressed ? 0.97 : 1.0
         Behavior on color { ColorAnimation { duration: 180 } }
         Behavior on scale { SpringAnimation { spring: 5; damping: 0.32 } }
@@ -704,11 +734,19 @@ Rectangle {
         signal toggled()
         signal arrowClicked()
 
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: titleText
+        Accessible.description: subText
+        Accessible.onPressAction: toggled()
+        Keys.onSpacePressed: toggled()
+        Keys.onReturnPressed: hasArrow ? arrowClicked() : toggled()
+
         height: 58
         radius: 14
-        color: active ? "#E4E4E7" : (tileMouse.containsMouse ? "#26FFFFFF" : "#14FFFFFF")
+        color: active ? "#AFC4FF" : (tileMouse.containsMouse ? root.tint(0.15) : root.tint(0.08))
         border.width: 1
-        border.color: active ? "#FFFFFF" : "#1AFFFFFF"
+        border.color: activeFocus ? root.accentText : (active ? "#FFFFFF" : root.tint(0.10))
         scale: tileMouse.pressed ? 0.97 : 1.0
         Behavior on color { ColorAnimation { duration: 160 } }
         Behavior on border.color { ColorAnimation { duration: 160 } }
@@ -724,13 +762,13 @@ Rectangle {
                 width: 32
                 height: 32
                 radius: 999
-                color: active ? "#1C1C1E" : "#1AFFFFFF"
+                color: active ? "#1C1C1E" : root.tint(0.10)
                 Behavior on color { ColorAnimation { duration: 160 } }
 
                 Text {
                     anchors.centerIn: parent
                     text: iconText
-                    color: active ? "#F4F4F5" : "#F4F4F5"
+                    color: active ? "#F3F5FA" : root.textColor
                     font.family: "FontAwesome"
                     font.pixelSize: 13
                 }
@@ -741,14 +779,14 @@ Rectangle {
                 spacing: 1
                 Text {
                     text: titleText
-                    color: active ? "#1C1C1E" : "#F4F4F5"
+                    color: active ? "#1C1C1E" : root.textColor
                     font.family: "Inter"
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }
                 Text {
                     text: subText
-                    color: active ? "#3F3F46" : "#A1A1AA"
+                    color: active ? "#3F3F46" : root.mutedText
                     font.family: "Inter"
                     font.pixelSize: 11
                     elide: Text.ElideRight
@@ -761,12 +799,12 @@ Rectangle {
                 width: 24
                 height: 28
                 radius: 8
-                color: arrMouse.containsMouse ? (active ? "#18000000" : "#1CFFFFFF") : "transparent"
+                color: arrMouse.containsMouse ? (active ? "#18000000" : root.tint(0.11)) : "transparent"
                 z: 2
                 Text {
                     anchors.centerIn: parent
                     text: ""
-                    color: active ? "#1C1C1E" : "#A1A1AA"
+                    color: active ? "#1C1C1E" : root.mutedText
                     font.family: "FontAwesome"
                     font.pixelSize: 11
                 }
@@ -809,7 +847,7 @@ Rectangle {
 
         Text {
             text: iconText
-            color: "#F8FAFC"
+            color: root.textColor
             font.family: "FontAwesome"
             font.pixelSize: 14
             Layout.preferredWidth: 20
@@ -826,18 +864,18 @@ Rectangle {
             Layout.fillWidth: true
             height: 24
             radius: 999
-            color: "#CC09090B"
+            color: root.inputColor
             border.width: 1
-            border.color: "#1FFFFFFF"
+            border.color: root.tint(0.12)
             clip: true
 
             property real frac: Math.max(0, Math.min(1, (value - minVal) / (maxVal - minVal)))
 
             Rectangle {
                 height: parent.height
-                width: Math.max(24, parent.width * parent.frac)
+                width: parent.width * parent.frac
                 radius: 999
-                color: "#FFFFFF"
+                color: root.accentText
                 Behavior on width { NumberAnimation { duration: 70 } }
             }
 
@@ -861,7 +899,7 @@ Rectangle {
 
         Text {
             text: value + "%"
-            color: "#A1A1AA"
+            color: root.mutedText
             font.family: "Inter"
             font.pixelSize: 12
             font.weight: Font.DemiBold
@@ -876,7 +914,7 @@ Rectangle {
         width: 42
         height: 24
         radius: 999
-        color: checked ? "#E4E4E7" : "#27272A"
+        color: checked ? "#AFC4FF" : root.surfaceColor
         Behavior on color { ColorAnimation { duration: 160 } }
 
         Rectangle {
@@ -885,7 +923,7 @@ Rectangle {
             radius: 999
             y: 3
             x: parent.checked ? parent.width - 21 : 3
-            color: parent.checked ? "#1C1C1E" : "#F4F4F5"
+            color: parent.checked ? "#1C1C1E" : root.textColor
             Behavior on x { SpringAnimation { spring: 5; damping: 0.35 } }
         }
         MouseArea {
@@ -900,11 +938,18 @@ Rectangle {
         property bool primary: false
         signal clicked()
 
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: labelText
+        Accessible.onPressAction: clicked()
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
+
         height: 36
         radius: 10
-        color: primary ? "#E4E4E7" : (apMouse.containsMouse ? "#26FFFFFF" : "#14FFFFFF")
+        color: primary ? "#AFC4FF" : (apMouse.containsMouse ? root.tint(0.15) : root.tint(0.08))
         border.width: 1
-        border.color: primary ? "#FFFFFF" : "#1AFFFFFF"
+        border.color: activeFocus ? root.accentText : (primary ? "#FFFFFF" : root.tint(0.10))
         scale: apMouse.pressed ? 0.97 : 1.0
         Behavior on color { ColorAnimation { duration: 160 } }
         Behavior on scale { SpringAnimation { spring: 5; damping: 0.32 } }
@@ -912,7 +957,7 @@ Rectangle {
         Text {
             anchors.centerIn: parent
             text: labelText
-            color: primary ? "#1C1C1E" : "#F4F4F5"
+            color: primary ? "#1C1C1E" : root.textColor
             font.family: "FontAwesome, Inter"
             font.pixelSize: 12
             font.weight: Font.DemiBold

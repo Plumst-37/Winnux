@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Diálogo de registro y selección de versión de Windows para nuevos .exe en Winnux + Winnux."""
 
+import fcntl
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import tkinter as tk
 import tkinter.font as tkfont
+from tkinter import messagebox
 
 
 def pick_font(root):
@@ -51,7 +54,7 @@ def get_registered_entry(vessel_dir, target_path):
                     if len(parts) >= 2:
                         ruta = parts[1].strip()
                         if ruta == target_path or ruta == target_real or os.path.realpath(ruta) == target_real or (
-                            os.path.basename(ruta).lower() == target_base and len(parts) >= 6
+                            db_path != candidates[0] and os.path.basename(ruta).lower() == target_base and len(parts) >= 6
                         ):
                             return {
                                 "name": parts[0].strip(),
@@ -102,26 +105,38 @@ def save_to_db(vessel_dir, name, target_path, winver, category):
         ])
     for db_path in db_targets:
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
-        lines = []
-        if os.path.isfile(db_path):
-            with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
-                for l in f:
-                    if not l.strip():
-                        continue
-                    parts = l.strip().split("|")
-                    ruta = parts[1].strip() if len(parts) >= 2 else ""
-                    if ruta == target_path or ruta == target_real or (ruta and os.path.basename(ruta).lower() == target_base):
-                        continue
-                    lines.append(l if l.endswith("\n") else l + "\n")
-        lines.append(entry)
-        with open(db_path, "w", encoding="utf-8") as f:
-            f.writelines(lines)
+        with open(db_path + ".lock", "a", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            lines = []
+            if os.path.isfile(db_path):
+                with open(db_path, "r", encoding="utf-8", errors="replace") as existing:
+                    for line in existing:
+                        parts = line.strip().split("|")
+                        ruta = parts[1].strip() if len(parts) >= 2 else ""
+                        if ruta and os.path.realpath(ruta) == target_real:
+                            continue
+                        if db_path != db_targets[0] and ruta and os.path.basename(ruta).lower() == target_base:
+                            continue
+                        lines.append(line.rstrip("\n") + "\n")
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=os.path.dirname(db_path), delete=False
+            ) as output:
+                temp_path = output.name
+                try:
+                    output.writelines([*lines, entry])
+                    output.close()
+                    os.replace(temp_path, db_path)
+                finally:
+                    if os.path.exists(temp_path):
+                        os.unlink(temp_path)
 
 
 def main():
     args = sys.argv[1:]
     reconfigure = False
     error_code = ""
+    log_file = ""
+    offer_wine = False
     target_arg = ""
     i = 0
     while i < len(args):
@@ -130,6 +145,11 @@ def main():
         elif args[i] == "--error-code" and i + 1 < len(args):
             error_code = args[i + 1].strip()
             i += 1
+        elif args[i] == "--log-file" and i + 1 < len(args):
+            log_file = args[i + 1]
+            i += 1
+        elif args[i] == "--offer-wine":
+            offer_wine = True
         elif not target_arg:
             target_arg = args[i]
         i += 1
@@ -161,7 +181,7 @@ def main():
         pass
 
     font_family = pick_font(root)
-    w, h = 470, (400 if error_code else 355)
+    w, h = 470, (460 if error_code else 355)
     sw = root.winfo_screenwidth()
     sh = root.winfo_screenheight()
     root.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
@@ -183,9 +203,20 @@ def main():
         err_box.pack(fill="x", padx=20, pady=(0, 10))
         tk.Label(
             err_box,
-            text=f"No se pudo abrir correctamente ({error_code}). Prueba otra versión de Windows o modo.",
+            text=("Wine no está disponible. Instala el componente Wine para ejecutar este archivo."
+                  if error_code == "WIN-MISSING-WINE" else
+                  f"No se pudo abrir ({error_code}). Consulta el diagnóstico antes de reintentar."),
             font=(font_family, 9, "bold"), fg="#FDA4AF", bg="#36182C", wraplength=410, justify="left"
         ).pack(anchor="w")
+
+    if error_code and log_file and os.path.isfile(log_file):
+        def show_log():
+            try:
+                subprocess.Popen(["xdg-open", log_file], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as error:
+                messagebox.showerror("Diagnóstico de Winnux", f"{error}\n{log_file}", parent=root)
+
+        tk.Button(err_box, text="Abrir diagnóstico", command=show_log, cursor="hand2").pack(anchor="w", pady=(6, 0))
 
     frm = tk.Frame(root, bg=card, padx=16, pady=14, highlightbackground="#342857", highlightthickness=1)
     frm.pack(fill="x", padx=20)
@@ -210,19 +241,26 @@ def main():
     cat_var = tk.StringVar(value=default_cat if default_cat in ("programa", "juego") else "programa")
     cat_frame = tk.Frame(frm, bg=card)
     cat_frame.pack(fill="x", pady=(5, 2))
-    for label, val in (("Programa (Escritorio)", "programa"), ("Juego 3D (Vulkan / DXVK)", "juego")):
+    for label, val in (("Programa (Escritorio)", "programa"), ("Juego (GameMode si está disponible)", "juego")):
         tk.Radiobutton(
             cat_frame, text=label, variable=cat_var, value=val,
             bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
             font=(font_family, 9)
         ).pack(side="left", padx=(0, 12))
 
-    result = {"ok": False}
+    result = {"code": 2}
 
-    def on_accept(event=None):
+    def on_accept(event=None, *, code=0):
         final_name = name_var.get().strip() or clean_name
-        save_to_db(vessel_dir, final_name, target_path, winver_var.get(), cat_var.get())
-        result["ok"] = True
+        if any(char in final_name + target_path for char in "|\r\n"):
+            messagebox.showerror("Compatibilidad Windows", "El nombre o la ruta contiene caracteres que el registro no admite.", parent=root)
+            return
+        try:
+            save_to_db(vessel_dir, final_name, target_path, winver_var.get(), cat_var.get())
+        except OSError as error:
+            messagebox.showerror("No se pudo guardar el perfil", str(error), parent=root)
+            return
+        result["code"] = code
         root.destroy()
 
     def on_cancel(event=None):
@@ -230,23 +268,33 @@ def main():
 
     btn_frame = tk.Frame(root, bg=bg)
     btn_frame.pack(pady=16)
-    tk.Button(
+    launch_button = tk.Button(
         btn_frame, text="Guardar e Iniciar", command=on_accept,
         bg=accent, fg="#FFFFFF", activebackground="#A855F7", activeforeground="#FFFFFF",
         font=(font_family, 10, "bold"), relief="flat", padx=18, pady=6, cursor="hand2"
-    ).pack(side="left", padx=6)
+    )
+    launch_button.pack(side="left", padx=6)
+    if error_code == "WIN-MISSING-WINE":
+        launch_button.configure(state="disabled")
+    if offer_wine:
+        tk.Button(
+            btn_frame, text="Probar con Wine", command=lambda: on_accept(code=3),
+            bg="#282042", fg=fg, activebackground="#332852", activeforeground=fg,
+            font=(font_family, 9), relief="flat", padx=8, pady=6, cursor="hand2",
+        ).pack(side="left", padx=4)
     tk.Button(
         btn_frame, text="Cancelar", command=on_cancel,
         bg="#261E3D", fg="#D8CCF0", activebackground="#332852", activeforeground="#FFFFFF",
         font=(font_family, 10), relief="flat", padx=16, pady=6, cursor="hand2"
     ).pack(side="left", padx=6)
 
-    root.bind("<Return>", on_accept)
+    if error_code != "WIN-MISSING-WINE":
+        root.bind("<Return>", on_accept)
     root.bind("<Escape>", on_cancel)
     root.protocol("WM_DELETE_WINDOW", on_cancel)
     root.mainloop()
 
-    sys.exit(0 if result["ok"] else 2)
+    sys.exit(result["code"])
 
 
 if __name__ == "__main__":

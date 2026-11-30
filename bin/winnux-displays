@@ -2,8 +2,10 @@
 """Gestor visual y automático de múltiples pantallas para Winnux (GTK3 + xrandr)."""
 import os
 import re
+import shlex
 import subprocess
 import sys
+import tempfile
 
 import gi
 
@@ -11,7 +13,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
-CONFIG_DIR = os.path.expanduser("~/.config/winnux")
+IS_LUMA = "lumade" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+DESKTOP = "lumade" if IS_LUMA else "winnux"
+CONFIG_DIR = os.path.expanduser(f"~/.config/{DESKTOP}")
 STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
 SAVED_SCRIPT = os.path.join(CONFIG_DIR, "displays.sh")
 
@@ -33,7 +37,7 @@ def get_outputs() -> tuple[list[dict], list[str]]:
     for line in out.splitlines():
         if " connected" in line:
             name = line.split()[0]
-            m = re.search(r"(\d+x\d+)\+\d+\+\d+", line)
+            m = re.search(r"(\d+x\d+)[+-]\d+[+-]\d+", line)
             connected.append(
                 {
                     "name": name,
@@ -49,7 +53,7 @@ def get_outputs() -> tuple[list[dict], list[str]]:
 
 def refresh_desktop(start_bar: bool = True) -> None:
     theme = get_theme()
-    wp = os.path.join(CONFIG_DIR, "wallpapers", f"winnux-{theme}.png")
+    wp = os.path.join(CONFIG_DIR, "wallpapers", f"{'luma' if IS_LUMA else 'winnux'}-{theme}.png")
     if os.path.exists(wp):
         subprocess.Popen(["feh", "--bg-fill", wp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if start_bar:
@@ -58,18 +62,30 @@ def refresh_desktop(start_bar: bool = True) -> None:
             subprocess.Popen(["setsid", "-f", launch], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def save_and_run(args: list[str]) -> None:
+def save_and_run(
+    args: list[str], *, topology: str = "", save: bool = True, start_bar: bool = True
+) -> None:
     os.makedirs(CONFIG_DIR, exist_ok=True)
     cmd = ["xrandr"] + args
-    subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    with open(SAVED_SCRIPT, "w", encoding="utf-8") as f:
-        f.write("#!/usr/bin/env bash\n")
-        f.write(" ".join(cmd) + "\n")
-    os.chmod(SAVED_SCRIPT, 0o755)
-    refresh_desktop()
+    subprocess.run(cmd, text=True, capture_output=True, check=True)
+    if save:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CONFIG_DIR, delete=False) as output:
+            temporary = output.name
+            try:
+                output.write(f"#!/usr/bin/env bash\n# outputs: {topology}\n")
+                output.write(shlex.join(cmd) + "\n")
+                output.close()
+                os.chmod(temporary, 0o755)
+                os.replace(temporary, SAVED_SCRIPT)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+    refresh_desktop(start_bar)
 
 
-def apply_mode(mode: str) -> None:
+def apply_mode(
+    mode: str, primary: str | None = None, *, save: bool = True, start_bar: bool = True
+) -> None:
     connected, disconnected = get_outputs()
     if not connected:
         return
@@ -79,7 +95,12 @@ def apply_mode(mode: str) -> None:
         args.extend(["--output", d, "--off"])
 
     names = [c["name"] for c in connected]
-    primary = names[0]
+    if primary is None:
+        primary = next((c["name"] for c in connected if c["primary"]), names[0])
+    if primary not in names:
+        raise ValueError("La pantalla principal seleccionada ya no está conectada.")
+    names.remove(primary)
+    names.insert(0, primary)
 
     if mode == "extend-right":
         args.extend(["--output", primary, "--auto", "--primary"])
@@ -109,7 +130,7 @@ def apply_mode(mode: str) -> None:
     else:
         return
 
-    save_and_run(args)
+    save_and_run(args, topology=" ".join(sorted(names)), save=save, start_bar=start_bar)
 
 
 class DisplaysWindow(Gtk.Window):
@@ -166,9 +187,6 @@ class DisplaysWindow(Gtk.Window):
         .btn:hover {
             background-color: rgba(255, 255, 255, 0.15);
         }
-        .btn:active {
-            transform: scale(0.97);
-        }
         .btn-primary {
             background-color: #E4E4E7;
             border-color: #E4E4E7;
@@ -223,21 +241,27 @@ class DisplaysWindow(Gtk.Window):
         self.info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.info_box.get_style_context().add_class("card")
         root.pack_start(self.info_box, False, False, 0)
-        self.refresh_info()
+        picker = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        picker.pack_start(Gtk.Label(label="Pantalla principal", xalign=0), True, True, 0)
+        self.primary_picker = Gtk.ComboBoxText()
+        picker.pack_end(self.primary_picker, False, False, 0)
+        root.pack_start(picker, False, False, 0)
 
         # Opciones rápidas estilo Win+P / macOS
         modes = [
-            ("extend-right", "  Extender pantallas (Derecha)", True),
-            ("extend-left", "  Extender pantallas (Izquierda)", False),
+            ("extend-right", "  Colocar las otras pantallas a la derecha", True),
+            ("extend-left", "  Colocar las otras pantallas a la izquierda", False),
             ("mirror", "  Duplicar pantallas (Espejo)", False),
             ("only-primary", "  Solo pantalla principal", False),
-            ("only-external", "  Solo pantalla externa", False),
+            ("only-external", "  Usar la otra pantalla", False),
         ]
+        self.mode_buttons = {}
         for key, text, highlight in modes:
             b = Gtk.Button(label=text)
             b.get_style_context().add_class("btn")
             if highlight:
                 b.get_style_context().add_class("btn-primary")
+            self.mode_buttons[key] = b
             b.connect("clicked", lambda _w, k=key: self.on_mode(k))
             root.pack_start(b, False, False, 0)
 
@@ -248,22 +272,44 @@ class DisplaysWindow(Gtk.Window):
 
         self.connect("key-press-event", lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else None)
         self.connect("destroy", lambda *_: Gtk.main_quit())
+        self.refresh_info()
         self.show_all()
 
     def refresh_info(self) -> None:
         for ch in self.info_box.get_children():
             self.info_box.remove(ch)
-        connected, _ = get_outputs()
+        try:
+            connected, _ = get_outputs()
+        except (OSError, subprocess.CalledProcessError):
+            connected = []
+        self.primary_picker.remove_all()
         for c in connected:
+            self.primary_picker.append(c["name"], c["name"])
             tag = "Principal" if c["primary"] else ("Activa" if c["active"] else "Detectada (sin activar)")
             row = Gtk.Label(label=f"  {c['name']}   •   {c['mode']}   ({tag})")
             row.set_xalign(0)
             row.get_style_context().add_class("sub")
             self.info_box.pack_start(row, False, False, 0)
+        if connected:
+            current = next((c["name"] for c in connected if c["primary"]), connected[0]["name"])
+            self.primary_picker.set_active_id(current)
+        else:
+            self.info_box.add(Gtk.Label(label="No se pudieron detectar pantallas conectadas."))
+        for mode, button in self.mode_buttons.items():
+            button.set_sensitive(len(connected) >= (1 if mode == "only-primary" else 2))
         self.info_box.show_all()
 
     def on_mode(self, mode: str) -> None:
-        apply_mode(mode)
+        try:
+            apply_mode(mode, self.primary_picker.get_active_id())
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            dialog = Gtk.MessageDialog(
+                transient_for=self, modal=True, message_type=Gtk.MessageType.ERROR,
+                buttons=Gtk.ButtonsType.CLOSE, text="No se pudo aplicar la posición.",
+            )
+            dialog.format_secondary_text((getattr(error, "stderr", "") or str(error)).strip())
+            dialog.run()
+            dialog.destroy()
         self.refresh_info()
 
     def on_advanced(self, _btn) -> None:
@@ -271,18 +317,35 @@ class DisplaysWindow(Gtk.Window):
         Gtk.main_quit()
 
 
+def restore_layout(*, start_bar: bool, check_topology: bool = False) -> None:
+    if os.path.isfile(SAVED_SCRIPT):
+        if check_topology:
+            connected, _ = get_outputs()
+            topology = " ".join(sorted(screen["name"] for screen in connected))
+            with open(SAVED_SCRIPT, encoding="utf-8") as layout:
+                layout.readline()
+                saved_topology = layout.readline().strip()
+            if saved_topology != f"# outputs: {topology}":
+                apply_mode("extend-right", save=False, start_bar=start_bar)
+                return
+        status = subprocess.call(["bash", SAVED_SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if status == 0:
+            refresh_desktop(start_bar=start_bar)
+        else:
+            apply_mode("extend-right", save=False, start_bar=start_bar)
+    else:
+        apply_mode("extend-right", save=False, start_bar=start_bar)
+
+
 if __name__ == "__main__":
-    no_bar = "--no-bar" in sys.argv
     if len(sys.argv) > 1:
         arg = sys.argv[1]
-        if arg == "--auto":
-            apply_mode("extend-right")
-        elif arg == "--restore":
-            if os.path.exists(SAVED_SCRIPT):
-                subprocess.call(["bash", SAVED_SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                refresh_desktop(start_bar=not no_bar)
-            else:
-                apply_mode("extend-right")
+        if arg in ("--auto", "--restore"):
+            try:
+                restore_layout(start_bar="--no-bar" not in sys.argv, check_topology=arg == "--auto")
+            except (OSError, subprocess.CalledProcessError) as error:
+                print(f"No se pudieron configurar las pantallas: {error}", file=sys.stderr)
+                sys.exit(1)
         sys.exit(0)
 
     DisplaysWindow()

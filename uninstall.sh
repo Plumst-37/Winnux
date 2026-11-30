@@ -2,9 +2,11 @@
 set -e
 
 echo "Desinstalando Winnux..."
-sudo rm -f /usr/share/xsessions/winnux.desktop
-sudo rm -f /usr/local/bin/winnux-session /usr/local/bin/winnux-spotlight /usr/local/bin/winnux-power /usr/local/bin/winnux-theme /usr/local/bin/winnux-screenshot
-rm -rf "${HOME}/.config/winnux"
-rm -rf "${HOME}/.themes/Winnux-Dark" "${HOME}/.themes/Winnux-Light"
-rm -f "${HOME}/.local/bin/winnux-spotlight" "${HOME}/.local/bin/winnux-power" "${HOME}/.local/bin/winnux-theme" "${HOME}/.local/bin/winnux-screenshot"
-echo "Winnux desinstalado. Tus demás entornos (como KDE Plasma) siguen intactos."
+sudo rm -f /usr/share/xsessions/winnux.desktop /usr/local/bin/winnux-session
+sudo rm -f /usr/local/bin/winnux-*
+rm -f "${HOME}/.local/bin/winnux-"*
+rm -f "${HOME}/.local/share/applications/winnux-"*.desktop
+rm -f "${HOME}/.config/Winnux-mimeapps.list"
+rm -rf "${HOME}/.config/winnux" "${HOME}/.themes/Winnux-Dark" "${HOME}/.themes/Winnux-Light"
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "${HOME}/.local/share/applications" 2>/dev/null || true
+echo "Winnux desinstalado correctamente. Tus demás entornos de escritorio siguen intactos."

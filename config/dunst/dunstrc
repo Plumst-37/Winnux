@@ -4,12 +4,12 @@
     width = 336
     height = (0, 120)
     origin = top-right
-    offset = (14, 40)
+    offset = (12, 40)
     scale = 0
     notification_limit = 5
     progress_bar = true
     indicate_hidden = yes
-    transparency = 14
+    transparency = 0
     separator_height = 2
     padding = 12
     horizontal_padding = 14

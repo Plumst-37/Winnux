@@ -47,9 +47,14 @@ element {
     border-radius: 12px;
 }
 
-element selected {
+element selected.normal, element selected.active, element selected.urgent {
     background-color: @accent-bg;
     border: 1px;
     border-color: @accent;
-    text-color: #18181B;
+    text-color: @accent-fg;
+}
+
+element-text, element-icon {
+    background-color: inherit;
+    text-color: inherit;
 }

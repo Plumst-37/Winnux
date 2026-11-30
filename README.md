@@ -1,49 +1,18 @@
 <div align="center">
 
-# ✨ Winnux — Entorno de Escritorio Linux Moderno y Ultraligero
-### *Diseño estilo macOS (Openbox + Picom + Polybar + Plank + Nemo) con soporte gráfico nativo Winnux para aplicaciones Windows*
+# ✨ Winnux — Entorno de Escritorio XFCE 4 Optimizado + Apps Windows
+### *Escritorio completo de código abierto, ultraligero para PCs de bajos recursos y con soporte gráfico nativo para archivos `.exe`*
 
 [![Multi-Distro](https://img.shields.io/badge/Linux-Debian%20%7C%20Ubuntu%20%7C%20Arch%20%7C%20Fedora%20%7C%20openSUSE-8b5cf6?style=for-the-badge&logo=linux)](https://github.com/Plumst-37/Winnux)
-[![Desktop](https://img.shields.io/badge/Desktop-Openbox%20%2B%20Polybar%20%2B%20Plank-a855f7?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
-[![Windows Apps](https://img.shields.io/badge/Winnux-Doble%20Clic%20Gráfico-06b6d4?style=for-the-badge&logo=windows)](https://github.com/Plumst-37/Winnux)
+[![Desktop](https://img.shields.io/badge/Desktop-XFCE%204%20Optimizado-3b82f6?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
+[![Windows Apps](https://img.shields.io/badge/Windows%20Apps-Doble%20Clic%20Gráfico-06b6d4?style=for-the-badge&logo=windows)](https://github.com/Plumst-37/Winnux)
 [![License](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
 
 <br/>
 
-**Winnux** es un entorno de escritorio Linux completo, rápido y de muy bajo consumo, diseñado para que cualquier usuario pueda trabajar, navegar y ejecutar programas de Windows sin complicaciones ni configuraciones manuales.
+**Winnux** combina la estabilidad y ligereza de **XFCE 4** (preconfigurado con tema oscuro moderno, iconos Papirus, Whisker Menu, barra inferior elegante y bajo consumo de RAM) con ejecución gráfica en doble clic para programas y juegos de Windows (`.exe`, `.msi`, `.bat`, `.lnk`).
 
 </div>
-
----
-
-## 📸 Capturas Reales del Escritorio
-
-### Escritorio Principal (Polybar + Dock Plank Cristal)
-![Escritorio Winnux](assets/screenshots/desktop-dark.png)
-
-### Launchpad y Spotlight
-<table>
-  <tr>
-    <td align="center"><b>Launchpad (Super / Dock)</b></td>
-    <td align="center"><b>Spotlight (Super + Espacio)</b></td>
-  </tr>
-  <tr>
-    <td><img src="assets/screenshots/launchpad.png" alt="Launchpad Winnux" width="100%"/></td>
-    <td><img src="assets/screenshots/spotlight.png" alt="Spotlight Winnux" width="100%"/></td>
-  </tr>
-</table>
-
-### Centro de Acción, Notificaciones y Lanzador `.exe` estilo macOS
-<table>
-  <tr>
-    <td align="center"><b>Centro de Acción (QML + Perfiles de Energía)</b></td>
-    <td align="center"><b>Lanzador `.exe` Minimalista (GTK3/Cairo)</b></td>
-  </tr>
-  <tr>
-    <td><img src="assets/screenshots/control-center.png" alt="Centro de Acción Winnux" width="100%"/></td>
-    <td><img src="assets/screenshots/exe-loader.png" alt="Lanzador .exe Winnux" width="100%"/></td>
-  </tr>
-</table>
 
 ---
 
@@ -55,7 +24,7 @@ Abre tu terminal, pega este comando y presiona **Enter**:
 curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash
 ```
 
-Al terminar, **cierra sesión** y elige **`Winnux`** en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`).
+Al terminar, **cierra sesión** y elige **`Winnux`** en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`). *(El instalador no modifica tu SDDM ni GRUB).*
 
 <details>
 <summary><b>📦 Instalación manual con Git</b></summary>
@@ -72,63 +41,62 @@ chmod +x install.sh
 
 ## 🐧 Distribuciones Compatibles
 
-El instalador detecta automáticamente tu distribución e instala todos los paquetes gráficos, fuentes, audio y librerías de compatibilidad:
-
 | Familia Linux | Gestor | Estado |
 | :--- | :---: | :--- |
-| **Debian / Ubuntu / Linux Mint / Pop!_OS / Zorin OS** | `apt-get` | ✅ Soporte completo (`i386` + `amd64`) |
-| **Arch Linux / Manjaro / EndeavourOS / CachyOS** | `pacman` | ✅ Soporte completo (`polkit`, `faudio`, `vulkan`) |
-| **Fedora / Nobara / Ultramarine** | `dnf` | ✅ Soporte completo (`grub2`, `polkit`, `wine`) |
-| **openSUSE Tumbleweed / Leap** | `zypper` | ✅ Soporte completo |
+| **Debian / Ubuntu / Linux Mint / Pop!_OS / Zorin OS** | `apt-get` | ✅ XFCE 4 + Wine/DXVK (`i386` + `amd64`) |
+| **Arch Linux / Manjaro / EndeavourOS / CachyOS** | `pacman` | ✅ XFCE 4 + Wine/FAudio/Vulkan |
+| **Fedora / Nobara / Ultramarine** | `dnf` | ✅ XFCE 4 + Wine/Vulkan |
+| **openSUSE Tumbleweed / Leap** | `zypper` | ✅ XFCE 4 + Wine/Vulkan |
 
 ---
 
 ## 🧩 Qué Incluye Winnux
 
-- **Gestor de ventanas (`Openbox`):** Botones semáforo estilo macOS a la izquierda, temas `Winnux-Dark` y `Winnux-Light`, acoplamiento rápido de ventanas y escritorios virtuales.
-- **Barra superior (`Polybar`):** Menú de aplicaciones, indicadores de escritorio, ventana activa, batería, Wi-Fi, Bluetooth, búsqueda Spotlight, reloj y menú de apagado.
-- **Dock inferior (`Plank`):** Tema cristal `Winnux-Glass` con zoom suave, ocultamiento inteligente y accesos directos configurados automáticamente según tu navegador instalado.
-- **Centro de Acción (`ControlCenter.qml` / `winnux-control`):** Control rápido de Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, volumen, brillo, perfiles de energía (**Ahorro / Equilibrado / Rendimiento**) y panel de notificaciones (`Dunst`).
-- **Historial de Portapapeles (`winnux-clipboard` / `winnux-clipd`):** Acceso rápido al historial de texto copiado.
-- **Compositor inteligente (`Picom`):** Transparencias, sombras y esquinas redondeadas con respaldo automático (`glx` → `xrender`) y **Modo Ultra-Ligero** para equipos con pocos recursos.
-- **Gestor de archivos (`Nemo`) + Iconos (`Papirus`):** Interfaz limpia preconfigurada.
-- **Programas Windows con Doble Clic (100% Gráfico + Auto-Calibración):** Al hacer doble clic en `.exe`, `.msi`, `.bat` o `.lnk`, muestra un diálogo minimalista estilo macOS (`GTK3/Cairo` con extracción de icono del `.exe`), selector gráfico de versión de Windows (`Windows 10` / `Windows 7` / `Windows XP`), auto-calibración multi-CPU/multi-GPU (`Fsync`/`Esync`, `DXVK`, `NVIDIA`/`AMD`/`Intel`) y recuperación gráfica ante errores sin mostrar consolas.
-- **Pantalla de Inicio y Arranque:** Temas integrados para **SDDM (`Winnux-Login`)** y **GRUB (`Winnux-GRUB`)**.
+- **Escritorio XFCE 4 optimizado:** Barra inferior oscura con **Whisker Menu** (buscador de aplicaciones), lista de ventanas agrupadas, bandeja del sistema, audio PulseAudio/PipeWire, batería, reloj y botón de mostrar escritorio.
+- **Gestor de archivos Thunar + Iconos en escritorio:** Arrastra carpetas o usa **Clic derecho → Enviar al escritorio** (`winnux-send-to-desktop`) para crear accesos directos al instante.
+- **Configuración nativa completa:** Panel nativo de XFCE (`Win + I`) + panel rápido **Configuración Winnux** (`winnux-settings`) para energía, pantallas, Wi-Fi, Bluetooth, Wine y optimización.
+- **Indicador de actualizaciones integrado:** Avisa en la barra cuando hay actualizaciones del sistema o de Winnux (`winnux-updates-status` / `winnux-update`).
+- **Programas Windows con Doble Clic (100% Gráfico):**
+  - Diálogo minimalista estilo macOS (`GTK3/Cairo RGBA`) con extracción automática del icono del `.exe` (`icoutils`).
+  - Selector de versión de Windows (`Win 10 / 7 / XP`) y recuperación gráfica ante errores.
+  - Selección automática de GPU o **Wine con GPU dedicada** en Configuración si el sistema detecta una GPU alternativa. GameMode se utiliza para el perfil de juego cuando está disponible.
+  - En APT sobre amd64, el instalador prepara Wine y Vulkan de 32 bits mediante i386 e indica los componentes de compatibilidad que no pudo instalar.
 
 ---
+
+## Pruebas de rendimiento
+
+El lanzador acepta argumentos después de la ruta del ejecutable. Por ejemplo, con Chocolate Doom y Freedoom:
+
+```bash
+bash bin/winnux-win-run --wine -- /ruta/chocolate-doom.exe -iwad 'Z:/ruta/freedoom2.wad' -window -width 1280 -height 720 -nosound -nogui -timedemo demo1
+```
+
+Añade `--dedicated` antes de `--` para comparar la GPU alternativa con la selección automática. Para evaluar estabilidad y comparar con Windows, repite en el mismo juego, versión, resolución y escena, y registra los FPS medios y los tiempos de fotograma p95 y p99. Repite también en equipos con GPU integrada, dedicada e híbrida y en aplicaciones de 32 y 64 bits.
+
+Para calcular los tiempos en milisegundos, genera un CSV por partida y proceso. Usa el archivo detallado de MangoHud con `log_interval=0` en Linux o una captura del juego con la columna `MsBetweenPresents` en PresentMon para Windows.
+
+```bash
+python3 tools/winnux-frametimes.py linux.csv windows.csv
+```
+
+Valores p95 y p99 más altos indican que los fotogramas lentos tardaron más, aunque el promedio de FPS sea alto. Mide sin descargas en segundo plano y con la misma configuración de energía, controlador y sincronización en cada repetición.
 
 ## ⌨️ Atajos de Teclado
 
 | Atajo | Acción |
 | :--- | :--- |
-| `Super` (toque) | Abrir **Launchpad** (todas las aplicaciones) |
-| `Super + Espacio` o `Alt + Espacio` | Abrir **Spotlight** (buscar apps, ventanas o comandos) |
-| `Super + Enter` | Abrir Terminal |
-| `Super + E` | Abrir Archivos (**Nemo**) |
-| `Super + Q` o `Alt + F4` | Cerrar ventana |
-| `Super + M` | Maximizar / restaurar ventana |
-| `Super + H` | Minimizar ventana |
-| `Super + Flecha Izq / Der` | Acoplar ventana a mitad de pantalla |
-| `Super + 1..4` | Cambiar de escritorio virtual |
-| `Super + Shift + 3` o `Print` | Captura de pantalla completa |
-| `Super + Shift + 4` | Captura de área seleccionada |
-| `Super + L` | Bloquear pantalla |
-| `Super + Esc` | Menú de apagado / cerrar sesión |
+| `Win + D` | Mostrar u ocultar escritorio |
+| `Win + E` | Abrir gestor de archivos (**Thunar**) |
+| `Win + R` / `Win + Espacio` | Abrir buscador de aplicaciones (**Whisker Menu**) |
+| `Win + I` | Abrir **Configuración** |
+| `Ctrl + Shift + Esc` | Administrador de tareas |
+| `Win + Flechas` | Acoplar, maximizar o minimizar ventanas |
+| `Win + L` | Bloquear pantalla |
+| `Print` / `Win + Shift + S` | Captura completa / de área |
+| `Alt + F4` | Cerrar ventana |
 
 ---
-
-## 📂 Estructura del Proyecto
-
-```text
-├── install.sh          # Instalador universal multi-distro (local o vía curl)
-├── uninstall.sh        # Desinstalador limpio
-├── bin/                # Herramientas gráficas (Spotlight, Launchpad, Control, Audio, Wi-Fi, BT, Windows)
-├── config/             # Configuraciones de Openbox, Polybar, Picom, Rofi y Dunst
-├── session/            # Sesión X11 (winnux-session y winnux.desktop)
-├── themes/             # Temas Winnux-Dark, Winnux-Light, Plank Winnux-Glass, SDDM y GRUB
-├── wallpapers/         # Fondos de pantalla y generador PNG integrado
-└── assets/screenshots/ # Capturas reales del entorno
-```
 
 ## 🗑️ Desinstalación
 

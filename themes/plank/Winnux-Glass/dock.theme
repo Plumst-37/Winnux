@@ -2,16 +2,16 @@
 TopRoundness=16
 BottomRoundness=16
 LineWidth=1
-OuterStrokeColor=255;;255;;255;;26
-FillStartColor=28;;28;;30;;214
-FillEndColor=28;;28;;30;;220
+OuterStrokeColor=255;;255;;255;;65
+FillStartColor=66;;73;;88;;219
+FillEndColor=30;;37;;50;;222
 InnerStrokeColor=255;;255;;255;;16
 
 [PlankDockTheme]
-HorizPadding=2.5
-TopPadding=2
+HorizPadding=5
+TopPadding=4
 BottomPadding=3
-ItemPadding=3
+ItemPadding=5
 IndicatorSize=4
 IconShadowSize=1
 UrgentBounceHeight=1.2
@@ -21,7 +21,10 @@ ClickTime=180
 UrgentBounceTime=500
 LaunchBounceTime=450
 ActiveTime=180
-SlideTime=180
+SlideTime=140
+ItemMoveTime=450
+CascadeHide=true
+BadgeColor=0;;0;;0;;0
 FadeTime=160
 HideTime=160
 GlowSize=24
