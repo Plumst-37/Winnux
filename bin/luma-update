@@ -40,9 +40,9 @@ if [ "${1:-}" = "--run" ]; then
         if [ -x "${HOME}/Documentos/Win/Modificar para pc/Subir Github/install.sh" ]; then
             bash "${HOME}/Documentos/Win/Modificar para pc/Subir Github/install.sh"
         elif command -v curl >/dev/null 2>&1; then
-            curl -fsSL https://raw.githubusercontent.com/Plumst-37/Vessel/main/install.sh | bash
+            curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash
         fi
-        NEW_SHA=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Vessel/commits/main" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))" 2>/dev/null || true)
+        NEW_SHA=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Winnux/commits/main" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))" 2>/dev/null || true)
         [ -n "$NEW_SHA" ] && echo "$NEW_SHA" > "${HOME}/.config/lumade/lumade_commit" 2>/dev/null || true
     fi
 

@@ -1,11 +1,11 @@
 <div align="center">
 
-# ✨ LumaDE — Entorno de Escritorio Linux Moderno y Ultraligero
-### *Diseño estilo macOS (Openbox + Picom + Polybar + Plank + Nemo) con soporte gráfico nativo para aplicaciones Windows*
+# ✨ LumaDE × Winnux — Entorno de Escritorio Linux Moderno y Ultraligero
+### *Diseño estilo macOS (Openbox + Picom + Polybar + Plank + Nemo) con soporte gráfico nativo Winnux para aplicaciones Windows*
 
-[![Multi-Distro](https://img.shields.io/badge/Linux-Debian%20%7C%20Ubuntu%20%7C%20Arch%20%7C%20Fedora%20%7C%20openSUSE-8b5cf6?style=for-the-badge&logo=linux)](https://github.com/Plumst-37/Vessel)
-[![Desktop](https://img.shields.io/badge/Desktop-Openbox%20%2B%20Polybar%20%2B%20Plank-a855f7?style=for-the-badge)](https://github.com/Plumst-37/Vessel)
-[![Windows Apps](https://img.shields.io/badge/Windows%20Apps-Doble%20Clic%20Gráfico-06b6d4?style=for-the-badge&logo=windows)](https://github.com/Plumst-37/Vessel)
+[![Multi-Distro](https://img.shields.io/badge/Linux-Debian%20%7C%20Ubuntu%20%7C%20Arch%20%7C%20Fedora%20%7C%20openSUSE-8b5cf6?style=for-the-badge&logo=linux)](https://github.com/Plumst-37/Winnux)
+[![Desktop](https://img.shields.io/badge/Desktop-Openbox%20%2B%20Polybar%20%2B%20Plank-a855f7?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
+[![Windows Apps](https://img.shields.io/badge/Winnux-Doble%20Clic%20Gráfico-06b6d4?style=for-the-badge&logo=windows)](https://github.com/Plumst-37/Winnux)
 [![License](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
 
 <br/>
@@ -52,7 +52,7 @@
 Abre tu terminal, pega este comando y presiona **Enter**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Plumst-37/Vessel/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash
 ```
 
 Al terminar, **cierra sesión** y elige **`LumaDE`** en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`).
@@ -61,8 +61,8 @@ Al terminar, **cierra sesión** y elige **`LumaDE`** en tu pantalla de inicio de
 <summary><b>📦 Instalación manual con Git</b></summary>
 
 ```bash
-git clone https://github.com/Plumst-37/Vessel.git LumaDE
-cd LumaDE
+git clone https://github.com/Plumst-37/Winnux.git Winnux
+cd Winnux
 chmod +x install.sh
 ./install.sh
 ```

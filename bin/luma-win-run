@@ -41,7 +41,7 @@ REG_BIN="$(find_bin luma-win-register || true)"
 SPLASH_BIN="$(find_bin luma-win-splash || true)"
 
 VESSEL_BIN=""
-for cand in "${HOME}/.local/bin/vessel" "${HOME}/Vessel/vessel.sh" "${HOME}/Documentos/Juegos/Vessel/vessel.sh" "$(command -v vessel 2>/dev/null || true)"; do
+for cand in "${HOME}/.local/bin/winnux" "${HOME}/Winnux/winnux.sh" "${HOME}/.local/bin/vessel" "${HOME}/Vessel/vessel.sh" "${HOME}/Documentos/Juegos/Vessel/vessel.sh" "$(command -v winnux 2>/dev/null || command -v vessel 2>/dev/null || true)"; do
     if [ -n "$cand" ] && [ -x "$cand" ]; then
         VESSEL_BIN="$cand"
         break

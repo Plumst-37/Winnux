@@ -40,7 +40,7 @@ elif [ -f "$LOCAL_SHA_FILE" ]; then
 fi
 
 if command -v curl >/dev/null 2>&1; then
-    REMOTE_SHA=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Vessel/commits/main" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))" 2>/dev/null || true)
+    REMOTE_SHA=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Winnux/commits/main" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))" 2>/dev/null || true)
     if [ -n "$REMOTE_SHA" ] && [ -n "$LOCAL_SHA" ] && [ "$REMOTE_SHA" != "$LOCAL_SHA" ]; then
         LUMA_UPDATE=1
     elif [ -n "$REMOTE_SHA" ] && [ -z "$LOCAL_SHA" ]; then

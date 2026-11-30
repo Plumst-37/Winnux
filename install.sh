@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -e
 
-REPO_URL="https://github.com/Plumst-37/Vessel.git"
-TAR_URL="https://github.com/Plumst-37/Vessel/archive/refs/heads/main.tar.gz"
+REPO_URL="https://github.com/Plumst-37/Winnux.git"
+TAR_URL="https://github.com/Plumst-37/Winnux/archive/refs/heads/main.tar.gz"
 
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -283,10 +283,11 @@ Type=Application
 Categories=Settings;
 EOF
 
-cat > "${APP_DIR}/luma-vessel-exe.desktop" <<EOF
+rm -f "${APP_DIR}/luma-vessel-exe.desktop" 2>/dev/null || true
+cat > "${APP_DIR}/luma-winnux-exe.desktop" <<EOF
 [Desktop Entry]
-Name=Ejecutar con Vessel (Windows)
-Comment=Abre programas y juegos de Windows (.exe, .msi) con Vessel y terminal visible
+Name=Ejecutar con Winnux (Windows)
+Comment=Abre programas y juegos de Windows (.exe, .msi) con Winnux
 Exec=${BIN_DEST}/luma-win-run %f
 Icon=wine
 Terminal=false
@@ -297,7 +298,7 @@ EOF
 
 if command -v xdg-mime >/dev/null 2>&1; then
     for mime in application/x-ms-dos-executable application/x-msdownload application/x-dosexec application/vnd.microsoft.portable-executable application/x-msi application/x-ms-shortcut application/x-bat application/x-msdos-program; do
-        xdg-mime default luma-vessel-exe.desktop "$mime" 2>/dev/null || true
+        xdg-mime default luma-winnux-exe.desktop "$mime" 2>/dev/null || true
     done
 fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "${APP_DIR}" 2>/dev/null || true
