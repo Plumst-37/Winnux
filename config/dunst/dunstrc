@@ -1,45 +1,45 @@
 [global]
     monitor = 0
     follow = mouse
-    width = 330
+    width = 336
     height = (0, 120)
     origin = top-right
-    offset = (14, 44)
+    offset = (14, 40)
     scale = 0
     notification_limit = 5
     progress_bar = true
     indicate_hidden = yes
-    transparency = 8
+    transparency = 14
     separator_height = 2
     padding = 12
     horizontal_padding = 14
     frame_width = 1
-    frame_color = "#9D6BFF"
+    frame_color = "#3F3F46"
     separator_color = frame
-    corner_radius = 12
+    corner_radius = 16
     font = Inter 10
     line_height = 2
     format = "<b>%s</b>\n%b"
     alignment = left
     icon_position = left
-    max_icon_size = 42
+    max_icon_size = 40
     mouse_left_click = close_current
     mouse_right_click = close_all
 
 [urgency_low]
-    background = "#181526"
-    foreground = "#F2EFFA"
-    frame_color = "#352F4D"
+    background = "#18181B"
+    foreground = "#F8FAFC"
+    frame_color = "#27272A"
     timeout = 4
 
 [urgency_normal]
-    background = "#181526"
-    foreground = "#F2EFFA"
-    frame_color = "#9D6BFF"
+    background = "#18181B"
+    foreground = "#F8FAFC"
+    frame_color = "#E4E4E7"
     timeout = 6
 
 [urgency_critical]
-    background = "#2B1522"
-    foreground = "#FFFFFF"
+    background = "#271418"
+    foreground = "#F8FAFC"
     frame_color = "#FB7185"
     timeout = 0

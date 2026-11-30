@@ -12,10 +12,10 @@ configuration {
 
 window {
     width: 360px;
-    background-color: #14111FF5;
+    background-color: @bg;
     border: 1px;
-    border-color: #4A3E70;
-    border-radius: 16px;
+    border-color: @border-col;
+    border-radius: 20px;
     padding: 16px;
 }
 
@@ -24,15 +24,15 @@ mainbox {
 }
 
 inputbar {
-    background-color: #211C33;
-    border-radius: 10px;
+    background-color: @bg-alt;
+    border-radius: 12px;
     padding: 10px 14px;
     children: [ prompt ];
 }
 
 prompt {
     font: "Inter SemiBold 11";
-    text-color: #C084FC;
+    text-color: @fg;
 }
 
 listview {
@@ -44,12 +44,12 @@ listview {
 
 element {
     padding: 11px 14px;
-    border-radius: 10px;
+    border-radius: 12px;
 }
 
 element selected {
-    background-color: #36255C;
+    background-color: @accent-bg;
     border: 1px;
-    border-color: #9D6BFF;
-    text-color: #FFFFFF;
+    border-color: @accent;
+    text-color: #18181B;
 }

@@ -77,10 +77,10 @@
     <popupPosition>Center</popupPosition>
   </resize>
   <margins>
-    <top>28</top>
-    <bottom>2</bottom>
-    <left>4</left>
-    <right>4</right>
+    <top>32</top>
+    <bottom>6</bottom>
+    <left>8</left>
+    <right>8</right>
   </margins>
   <dock>
     <position>TopLeft</position>
@@ -114,6 +114,9 @@
     </keybind>
     <keybind key="W-p">
       <action name="Execute"><command>luma-displays</command></action>
+    </keybind>
+    <keybind key="W-v">
+      <action name="Execute"><command>luma-clipboard</command></action>
     </keybind>
     <keybind key="W-F1">
       <action name="Execute"><command>luma-help</command></action>
@@ -169,17 +172,17 @@
     <keybind key="W-f">
       <action name="ToggleFullscreen"/>
     </keybind>
-    <!-- Acoplamiento rápido (Snap) -->
+    <!-- Acoplamiento rápido (Snap con respiro de 8px) -->
     <keybind key="W-Left">
       <action name="UnmaximizeFull"/>
       <action name="MoveResizeTo">
-        <x>0</x><y>0</y><width>50%</width><height>100%</height>
+        <x>8</x><y>8</y><width>49%</width><height>98%</height>
       </action>
     </keybind>
     <keybind key="W-Right">
       <action name="UnmaximizeFull"/>
       <action name="MoveResizeTo">
-        <x>-0</x><y>0</y><width>50%</width><height>100%</height>
+        <x>-8</x><y>8</y><width>49%</width><height>98%</height>
       </action>
     </keybind>
     <keybind key="W-Up">
@@ -311,6 +314,7 @@
       <decor>no</decor>
       <skip_pager>yes</skip_pager>
       <skip_taskbar>yes</skip_taskbar>
+      <layer>above</layer>
     </application>
     <application name="pavucontrol">
       <position force="yes">

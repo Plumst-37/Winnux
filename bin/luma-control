@@ -1,34 +1,53 @@
 #!/usr/bin/env python3
-"""Centro de Acción y Notificaciones estilo macOS/Win11 para LumaDE (GTK3)."""
+"""Centro de Acción QML (PySide6) transparente y residente para LumaDE."""
 import json
 import os
 import signal
 import subprocess
 import sys
-
-import gi
-
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+import threading
 
 PID_FILE = "/tmp/luma-control.pid"
-CONFIG_DIR = os.path.expanduser("~/.config/lumade")
-STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
 
-
-def toggle_existing() -> None:
+if __name__ == "__main__" and "--daemon" not in sys.argv:
     if os.path.exists(PID_FILE):
         try:
             with open(PID_FILE, "r", encoding="utf-8") as f:
                 old_pid = int(f.read().strip())
-            os.kill(old_pid, signal.SIGTERM)
-            os.remove(PID_FILE)
+            os.kill(old_pid, signal.SIGUSR1)
+            sys.exit(0)
+        except (OSError, ValueError):
+            pass
+
+from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtQuick import QQuickView
+
+CONFIG_DIR = os.path.expanduser("~/.config/lumade")
+STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
+QML_FILE = os.path.join(CONFIG_DIR, "qml", "ControlCenter.qml")
+
+
+def send_toggle_if_running(daemon_mode: bool) -> None:
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r", encoding="utf-8") as f:
+                old_pid = int(f.read().strip())
+            if not daemon_mode:
+                os.kill(old_pid, signal.SIGUSR1)
             sys.exit(0)
         except (OSError, ValueError):
             pass
     with open(PID_FILE, "w", encoding="utf-8") as f:
         f.write(str(os.getpid()))
+
+
+def cleanup_pid() -> None:
+    if os.path.exists(PID_FILE):
+        try:
+            os.remove(PID_FILE)
+        except OSError:
+            pass
 
 
 def run_out(cmd: list[str], env_extra: dict[str, str] | None = None) -> str:
@@ -57,775 +76,448 @@ def write_state(state: dict[str, str]) -> None:
             f.write(f'{k}="{v}"\n')
 
 
-def get_wifi_info() -> tuple[bool, str]:
-    enabled = run_out(["nmcli", "radio", "wifi"], {"LC_ALL": "C"}) == "enabled"
-    if not enabled:
-        return False, "Desactivado"
-    devs = run_out(["nmcli", "-t", "-f", "type,state,connection", "dev"], {"LC_ALL": "C"})
-    for line in devs.splitlines():
-        parts = line.split(":", 2)
-        if len(parts) == 3 and parts[0] == "wifi" and parts[1] == "connected":
-            return True, parts[2][:16] or "Conectado"
-    return True, "Sin conexión"
+class ControlBackend(QObject):
+    changed = Signal()
+    panelOpened = Signal()
 
+    def __init__(self, view: QQuickView) -> None:
+        super().__init__()
+        self._view = view
+        self._state = read_state()
+        self._wifi_on = True
+        self._wifi_sub = "Cargando..."
+        self._bt_on = False
+        self._bt_sub = "..."
+        self._air_on = False
+        self._night_on = self._state.get("NIGHT", "off") == "on"
+        self._volume = self._read_volume()
+        self._muted = "yes" in run_out(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
+        bri = self._read_brightness()
+        self._has_brightness = bri is not None
+        self._brightness = bri if bri is not None else 80
+        self._battery_text = self._read_battery()
+        self._power_profile = "balanced"
+        self._wifi_list: list[dict] = []
+        self._wifi_status = ""
+        self._bt_list: list[dict] = []
+        self._notifications: list[dict] = []
 
-def get_wifi_networks(rescan: bool = False) -> list[tuple[bool, str, str, bool]]:
-    flag = "yes" if rescan else "no"
-    out = run_out(
-        ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", flag],
-        {"LC_ALL": "C"},
-    )
-    nets: list[tuple[bool, str, str, bool]] = []
-    seen: set[str] = set()
-    for line in out.splitlines():
-        parts = line.split(":", 3)
-        if len(parts) < 4:
-            continue
-        in_use = parts[0].strip() == "*"
-        ssid = parts[1].strip()
-        sig = parts[2].strip()
-        sec = parts[3].strip()
-        if not ssid or ssid in seen:
-            continue
-        seen.add(ssid)
-        nets.append((in_use, ssid, sig, bool(sec and sec != "--")))
-        if len(nets) >= 8:
-            break
-    return nets
+        threading.Thread(target=self._load_initial, daemon=True).start()
 
+    @Property(bool, notify=changed)
+    def wifiOn(self) -> bool:
+        return self._wifi_on
 
-def get_bt_info() -> tuple[bool, str]:
-    out = run_out(["bluetoothctl", "show"])
-    for line in out.splitlines():
-        if "Powered:" in line:
-            on = line.split(":", 1)[1].strip() == "yes"
-            return on, "Encendido" if on else "Apagado"
-    return False, "Apagado"
+    @Property(str, notify=changed)
+    def wifiSub(self) -> str:
+        return self._wifi_sub
 
+    @Property(bool, notify=changed)
+    def btOn(self) -> bool:
+        return self._bt_on
 
-def get_bt_devices() -> list[tuple[str, str, bool]]:
-    out = run_out(["bluetoothctl", "devices", "Paired"])
-    devs: list[tuple[str, str, bool]] = []
-    for line in out.splitlines():
-        parts = line.split(" ", 2)
-        if len(parts) == 3 and parts[0] == "Device":
-            mac, name = parts[1], parts[2]
-            info = run_out(["bluetoothctl", "info", mac])
-            connected = "Connected: yes" in info
-            devs.append((mac, name, connected))
-    return devs
+    @Property(str, notify=changed)
+    def btSub(self) -> str:
+        return self._bt_sub
 
+    @Property(bool, notify=changed)
+    def airOn(self) -> bool:
+        return self._air_on
 
-def get_volume() -> int:
-    out = run_out(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
-    for token in out.split():
-        if token.endswith("%"):
-            try:
-                return max(0, min(100, int(token[:-1])))
-            except ValueError:
-                pass
-    return 40
+    @Property(bool, notify=changed)
+    def nightOn(self) -> bool:
+        return self._night_on
 
+    @Property(int, notify=changed)
+    def volume(self) -> int:
+        return self._volume
 
-def get_mute() -> bool:
-    return "yes" in run_out(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
+    @Property(bool, notify=changed)
+    def muted(self) -> bool:
+        return self._muted
 
+    @Property(int, notify=changed)
+    def brightness(self) -> int:
+        return self._brightness
 
-def get_brightness() -> int | None:
-    out = run_out(["brightnessctl", "-m"])
-    if not out:
-        return None
-    parts = out.split(",")
-    if len(parts) >= 4 and parts[3].endswith("%"):
+    @Property(bool, notify=changed)
+    def hasBrightness(self) -> bool:
+        return self._has_brightness
+
+    @Property(str, notify=changed)
+    def batteryText(self) -> str:
+        return self._battery_text
+
+    @Property(str, notify=changed)
+    def powerProfile(self) -> str:
+        return self._power_profile
+
+    @Property("QVariantList", notify=changed)
+    def wifiList(self) -> list[dict]:
+        return self._wifi_list
+
+    @Property(str, notify=changed)
+    def wifiStatus(self) -> str:
+        return self._wifi_status
+
+    @Property("QVariantList", notify=changed)
+    def btList(self) -> list[dict]:
+        return self._bt_list
+
+    @Property("QVariantList", notify=changed)
+    def notifications(self) -> list[dict]:
+        return self._notifications
+
+    def _read_volume(self) -> int:
+        out = run_out(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+        for tok in out.split():
+            if tok.endswith("%"):
+                try:
+                    return max(0, min(100, int(tok[:-1])))
+                except ValueError:
+                    pass
+        return 40
+
+    def _read_brightness(self) -> int | None:
         try:
-            return max(5, min(100, int(parts[3][:-1])))
-        except ValueError:
+            for d in os.listdir("/sys/class/backlight"):
+                base = os.path.join("/sys/class/backlight", d)
+                with open(os.path.join(base, "brightness"), "r", encoding="utf-8") as f1, open(
+                    os.path.join(base, "max_brightness"), "r", encoding="utf-8"
+                ) as f2:
+                    cur, mx = int(f1.read().strip()), int(f2.read().strip())
+                    if mx > 0:
+                        return max(5, min(100, round(cur * 100 / mx)))
+        except Exception:
             pass
-    return None
-
-
-def get_notifications() -> list[tuple[str, str]]:
-    raw = run_out(["dunstctl", "history"])
-    if not raw:
-        return []
-    try:
-        data = json.loads(raw)
-        items = data.get("data", [[]])[0]
-        res: list[tuple[str, str]] = []
-        for n in items[:4]:
-            title = n.get("summary", {}).get("data", "") or n.get("appname", {}).get("data", "Aviso")
-            body = n.get("body", {}).get("data", "")
-            res.append((str(title)[:34], str(body).replace("\n", " ")[:52]))
-        return res
-    except Exception:
-        return []
-
-
-class ActionCenter(Gtk.Window):
-    def __init__(self) -> None:
-        super().__init__(type=Gtk.WindowType.TOPLEVEL)
-        self.set_decorated(False)
-        self.set_resizable(False)
-        self.set_keep_above(True)
-        self.set_skip_taskbar_hint(True)
-        self.set_skip_pager_hint(True)
-        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
-        self.set_default_size(368, 100)
-
-        self.apply_css()
-        self.state = read_state()
-        self.suppress_focus_close = False
-
-        self.stack = Gtk.Stack()
-        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
-        self.stack.set_transition_duration(180)
-        self.stack.set_vhomogeneous(False)
-        self.add(self.stack)
-
-        self.build_main_page()
-        self.build_wifi_page()
-        self.build_bt_page()
-
-        self.stack.set_visible_child_name("main")
-
-        self.connect("key-press-event", self.on_key)
-        self.connect("focus-out-event", self.on_focus_out)
-        self.connect("destroy", lambda *_: self.close_clean())
-
-        display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        geom = monitor.get_geometry()
-        self.move(geom.x + geom.width - 380, geom.y + 38)
-        self.show_all()
-        self.present()
-
-    def build_main_page(self) -> None:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        root.set_margin_start(16)
-        root.set_margin_end(16)
-        root.set_margin_top(14)
-        root.set_margin_bottom(14)
-
-        # Cabecera
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title = Gtk.Label(label="Centro de Acción")
-        title.get_style_context().add_class("title")
-        title.set_xalign(0)
-        header.pack_start(title, True, True, 0)
-
-        btn_disp = self.make_icon_btn("", "Configurar Pantallas", lambda *_: self.launch_and_close(["luma-displays"]))
-        btn_sys = self.make_icon_btn("", "Monitor de Sistema", lambda *_: self.launch_and_close(["xfce4-taskmanager"]))
-        btn_pwr = self.make_icon_btn("", "Energía", lambda *_: self.launch_and_close(["luma-power"]))
-        btn_pwr.get_style_context().add_class("danger")
-        header.pack_end(btn_pwr, False, False, 0)
-        header.pack_end(btn_sys, False, False, 0)
-        header.pack_end(btn_disp, False, False, 0)
-        root.pack_start(header, False, False, 0)
-
-        # Cuadrícula 2x2: Wi-Fi y Bluetooth abren su propio sub-apartado
-        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
-        wifi_on, wifi_sub = get_wifi_info()
-        bt_on, bt_sub = get_bt_info()
-        air_on = (not wifi_on) and (not bt_on)
-        night_on = self.state.get("NIGHT", "off") == "on"
-
-        self.tile_wifi = self.make_tile("", "Wi-Fi", wifi_sub, wifi_on, self.open_wifi_page, show_arrow=True)
-        self.tile_bt = self.make_tile("", "Bluetooth", bt_sub, bt_on, self.open_bt_page, show_arrow=True)
-        self.tile_air = self.make_tile("", "Modo Avión", "Activado" if air_on else "Desactivado", air_on, self.on_toggle_air)
-        self.tile_night = self.make_tile("", "Luz Nocturna", "4200K" if night_on else "Desactivada", night_on, self.on_toggle_night)
-
-        grid.attach(self.tile_wifi[0], 0, 0, 1, 1)
-        grid.attach(self.tile_bt[0], 1, 0, 1, 1)
-        grid.attach(self.tile_air[0], 0, 1, 1, 1)
-        grid.attach(self.tile_night[0], 1, 1, 1, 1)
-        root.pack_start(grid, False, False, 0)
-
-        # Controles deslizantes (Volumen + Brillo)
-        sliders_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        sliders_box.get_style_context().add_class("card")
-
-        vol = get_volume()
-        self.vol_btn = Gtk.Button(label="" if get_mute() else "")
-        self.vol_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self.vol_btn.get_style_context().add_class("slider-icon")
-        self.vol_btn.connect("clicked", self.on_mute_click)
-
-        self.vol_pct = Gtk.Label(label=f"{vol}%")
-        self.vol_pct.set_width_chars(4)
-        self.vol_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 2)
-        self.vol_scale.set_draw_value(False)
-        self.vol_scale.set_value(vol)
-        self.vol_scale.connect("value-changed", self.on_vol_changed)
-
-        vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        vol_row.pack_start(self.vol_btn, False, False, 0)
-        vol_row.pack_start(self.vol_scale, True, True, 0)
-        vol_row.pack_start(self.vol_pct, False, False, 0)
-        sliders_box.pack_start(vol_row, False, False, 0)
-
-        bri = get_brightness()
-        if bri is not None:
-            bri_icon = Gtk.Label(label="")
-            bri_icon.get_style_context().add_class("slider-icon")
-            self.bri_pct = Gtk.Label(label=f"{bri}%")
-            self.bri_pct.set_width_chars(4)
-            self.bri_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 2)
-            self.bri_scale.set_draw_value(False)
-            self.bri_scale.set_value(bri)
-            self.bri_scale.connect("value-changed", self.on_bri_changed)
-
-            bri_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            bri_row.pack_start(bri_icon, False, False, 0)
-            bri_row.pack_start(self.bri_scale, True, True, 0)
-            bri_row.pack_start(self.bri_pct, False, False, 0)
-            sliders_box.pack_start(bri_row, False, False, 0)
-
-        root.pack_start(sliders_box, False, False, 0)
-
-        # Fila compacta de tema / rendimiento
-        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
-        theme_lbl = "  Modo Oscuro" if self.state.get("THEME", "dark") == "dark" else "  Modo Claro"
-        btn_theme = Gtk.Button(label=theme_lbl)
-        btn_theme.get_style_context().add_class("pill")
-        btn_theme.connect("clicked", self.on_toggle_theme)
-
-        fx_off = self.state.get("EFFECTS", "auto") == "off"
-        btn_fx = Gtk.Button(label="⚡  Ultra-Ligero" if fx_off else "✨  Efectos Activos")
-        btn_fx.get_style_context().add_class("pill")
-        btn_fx.connect("clicked", lambda *_: self.launch_and_close(["luma-theme"]))
-
-        mode_row.pack_start(btn_theme, True, True, 0)
-        mode_row.pack_start(btn_fx, True, True, 0)
-        root.pack_start(mode_row, False, False, 0)
-
-        # Sección de Notificaciones Recientes
-        notif_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        notif_title = Gtk.Label(label="Notificaciones")
-        notif_title.get_style_context().add_class("section-title")
-        notif_title.set_xalign(0)
-        notif_hdr.pack_start(notif_title, True, True, 0)
-
-        clear_btn = Gtk.Button(label="Limpiar")
-        clear_btn.set_relief(Gtk.ReliefStyle.NONE)
-        clear_btn.get_style_context().add_class("clear-btn")
-        clear_btn.connect("clicked", self.on_clear_notifs)
-        notif_hdr.pack_end(clear_btn, False, False, 0)
-        root.pack_start(notif_hdr, False, False, 0)
-
-        self.notif_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.populate_notifs()
-        root.pack_start(self.notif_box, False, False, 0)
-
-        self.stack.add_named(root, "main")
-
-    def build_wifi_page(self) -> None:
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        page.set_margin_start(16)
-        page.set_margin_end(16)
-        page.set_margin_top(14)
-        page.set_margin_bottom(14)
-
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        back = self.make_icon_btn("", "Volver", lambda *_: self.go_main())
-        title = Gtk.Label(label="Wi-Fi")
-        title.get_style_context().add_class("title")
-        title.set_xalign(0)
-        rescan = self.make_icon_btn("", "Buscar redes", lambda *_: self.refresh_wifi_page(rescan=True))
-        self.wifi_switch = Gtk.Switch()
-        self.wifi_switch.connect("notify::active", self.on_wifi_switch)
-
-        hdr.pack_start(back, False, False, 0)
-        hdr.pack_start(title, True, True, 0)
-        hdr.pack_end(self.wifi_switch, False, False, 0)
-        hdr.pack_end(rescan, False, False, 0)
-        page.pack_start(hdr, False, False, 0)
-
-        self.wifi_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-        page.pack_start(self.wifi_list_box, True, True, 0)
-
-        adv = Gtk.Button(label="  Configuración avanzada de red")
-        adv.get_style_context().add_class("pill")
-        adv.connect("clicked", lambda *_: self.launch_and_close(["nm-connection-editor"]))
-        page.pack_end(adv, False, False, 0)
-
-        self.stack.add_named(page, "wifi")
-
-    def build_bt_page(self) -> None:
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        page.set_margin_start(16)
-        page.set_margin_end(16)
-        page.set_margin_top(14)
-        page.set_margin_bottom(14)
-
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        back = self.make_icon_btn("", "Volver", lambda *_: self.go_main())
-        title = Gtk.Label(label="Bluetooth")
-        title.get_style_context().add_class("title")
-        title.set_xalign(0)
-        self.bt_switch = Gtk.Switch()
-        self.bt_switch.connect("notify::active", self.on_bt_switch)
-
-        hdr.pack_start(back, False, False, 0)
-        hdr.pack_start(title, True, True, 0)
-        hdr.pack_end(self.bt_switch, False, False, 0)
-        page.pack_start(hdr, False, False, 0)
-
-        self.bt_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-        page.pack_start(self.bt_list_box, True, True, 0)
-
-        pair_btn = Gtk.Button(label="  Buscar y vincular dispositivos")
-        pair_btn.get_style_context().add_class("pill")
-        pair_btn.connect("clicked", lambda *_: self.launch_and_close(["blueman-manager"]))
-        page.pack_end(pair_btn, False, False, 0)
-
-        self.stack.add_named(page, "bt")
-
-    def apply_css(self) -> None:
-        css = b"""
-        window {
-            background-color: #14111F;
-            border: 1px solid #4A3E70;
-            border-radius: 18px;
-        }
-        .title {
-            color: #F5F2FC;
-            font-family: "Inter SemiBold", Inter, Sans;
-            font-size: 14.5px;
-            font-weight: 700;
-            letter-spacing: 0.2px;
-        }
-        .section-title {
-            color: #9C94B8;
-            font-family: "Inter SemiBold", Inter, Sans;
-            font-size: 11.5px;
-            font-weight: 600;
-        }
-        .icon-btn {
-            background-color: #211C33;
-            color: #E8E2F7;
-            border: 1px solid #362D54;
-            border-radius: 9px;
-            font-family: FontAwesome, Inter, Sans;
-            font-size: 12px;
-            padding: 5px 10px;
-        }
-        .icon-btn:hover {
-            background-color: #2E2647;
-            border-color: #9D6BFF;
-        }
-        .danger { color: #FB7185; }
-        .tile {
-            background-color: #1E192E;
-            border: 1px solid #332B4D;
-            border-radius: 14px;
-            padding: 10px 11px;
-        }
-        .tile-active {
-            background-color: #2F2152;
-            border: 1px solid #9D6BFF;
-        }
-        .tile-btn {
-            background: transparent;
-            border: none;
-            padding: 0;
-        }
-        .tile-badge {
-            background-color: #2D2545;
-            border-radius: 50%;
-            min-width: 30px;
-            min-height: 30px;
-            color: #C084FC;
-            font-family: FontAwesome, Inter, Sans;
-            font-size: 13px;
-        }
-        .tile-active .tile-badge {
-            background-color: #9D6BFF;
-            color: #FFFFFF;
-        }
-        .tile-title {
-            color: #F5F2FC;
-            font-family: "Inter SemiBold", Inter, Sans;
-            font-size: 12px;
-            font-weight: 600;
-        }
-        .tile-sub {
-            color: #9C94B8;
-            font-family: Inter, Sans;
-            font-size: 10.5px;
-        }
-        .tile-arrow {
-            color: #8E85AD;
-            font-family: FontAwesome, Inter, Sans;
-            font-size: 10.5px;
-        }
-        .card {
-            background-color: #1E192E;
-            border: 1px solid #332B4D;
-            border-radius: 14px;
-            padding: 11px 13px;
-        }
-        .slider-icon {
-            color: #C084FC;
-            font-family: FontAwesome, Inter, Sans;
-            font-size: 14px;
-            padding: 0 4px;
-            border: none;
-            background: transparent;
-        }
-        label {
-            color: #F5F2FC;
-            font-family: Inter, Sans;
-            font-size: 12px;
-        }
-        switch {
-            background-color: #322A4D;
-            border-radius: 12px;
-        }
-        switch:checked {
-            background-color: #9D6BFF;
-        }
-        scale trough {
-            background-color: #322A4D;
-            border-radius: 6px;
-            min-height: 7px;
-        }
-        scale highlight {
-            background-color: #9D6BFF;
-            border-radius: 6px;
-            min-height: 7px;
-        }
-        scale slider {
-            background-color: #FFFFFF;
-            border: 2px solid #9D6BFF;
-            border-radius: 50%;
-            min-width: 15px;
-            min-height: 15px;
-            margin: -4px 0;
-        }
-        .pill {
-            background-color: #1E192E;
-            border: 1px solid #332B4D;
-            border-radius: 11px;
-            color: #E8E2F7;
-            font-family: FontAwesome, Inter, Sans;
-            font-size: 11.5px;
-            padding: 8px 10px;
-        }
-        .pill:hover {
-            background-color: #2E2647;
-            border-color: #9D6BFF;
-        }
-        .net-item {
-            background-color: #1B1729;
-            border: 1px solid #2E2745;
-            border-radius: 11px;
-            color: #F5F2FC;
-            font-family: FontAwesome, Inter, Sans;
-            font-size: 12px;
-            padding: 9px 12px;
-        }
-        .net-item:hover {
-            background-color: #2B2440;
-            border-color: #5C4B8A;
-        }
-        .net-active {
-            background-color: #2F2152;
-            border: 1px solid #9D6BFF;
-        }
-        .clear-btn {
-            color: #C084FC;
-            font-family: "Inter SemiBold", Inter, Sans;
-            font-size: 11px;
-            padding: 2px 6px;
-        }
-        .notif-card {
-            background-color: #1B1729;
-            border: 1px solid #2E2745;
-            border-left: 3px solid #9D6BFF;
-            border-radius: 10px;
-            padding: 8px 11px;
-        }
-        .notif-title {
-            color: #F5F2FC;
-            font-family: "Inter SemiBold", Inter, Sans;
-            font-size: 11.5px;
-            font-weight: 600;
-        }
-        .notif-body {
-            color: #9C94B8;
-            font-size: 11px;
-        }
-        """
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css)
-        Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
-
-    def make_icon_btn(self, icon: str, tip: str, cb) -> Gtk.Button:
-        btn = Gtk.Button(label=icon)
-        btn.set_tooltip_text(tip)
-        btn.get_style_context().add_class("icon-btn")
-        btn.connect("clicked", cb)
-        return btn
-
-    def make_tile(self, icon: str, title: str, sub: str, active: bool, cb, show_arrow: bool = False):
-        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        outer.get_style_context().add_class("tile")
-        if active:
-            outer.get_style_context().add_class("tile-active")
-
-        main_btn = Gtk.Button()
-        main_btn.set_relief(Gtk.ReliefStyle.NONE)
-        main_btn.get_style_context().add_class("tile-btn")
-        main_btn.connect("clicked", cb)
-
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
-        ic = Gtk.Label(label=icon)
-        ic.set_halign(Gtk.Align.CENTER)
-        ic.set_valign(Gtk.Align.CENTER)
-        ic.get_style_context().add_class("tile-badge")
-        txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        t_lbl = Gtk.Label(label=title)
-        t_lbl.set_xalign(0)
-        t_lbl.get_style_context().add_class("tile-title")
-        s_lbl = Gtk.Label(label=sub)
-        s_lbl.set_xalign(0)
-        s_lbl.get_style_context().add_class("tile-sub")
-        txt.pack_start(t_lbl, False, False, 0)
-        txt.pack_start(s_lbl, False, False, 0)
-        row.pack_start(ic, False, False, 0)
-        row.pack_start(txt, True, True, 0)
-
-        if show_arrow:
-            arr = Gtk.Label(label="")
-            arr.get_style_context().add_class("tile-arrow")
-            row.pack_end(arr, False, False, 0)
-
-        main_btn.add(row)
-        outer.pack_start(main_btn, True, True, 0)
-        return outer, s_lbl
-
-    def set_tile_state(self, tile_tuple, active: bool, sub: str) -> None:
-        outer, s_lbl = tile_tuple
-        ctx = outer.get_style_context()
-        if active:
-            ctx.add_class("tile-active")
-        else:
-            ctx.remove_class("tile-active")
-        s_lbl.set_text(sub)
-
-    def go_main(self) -> None:
-        self.refresh_network_tiles()
-        self.stack.set_visible_child_name("main")
-
-    def open_wifi_page(self, _btn) -> None:
-        self.refresh_wifi_page(rescan=False)
-        self.stack.set_visible_child_name("wifi")
-
-    def open_bt_page(self, _btn) -> None:
-        self.refresh_bt_page()
-        self.stack.set_visible_child_name("bt")
-
-    def refresh_wifi_page(self, rescan: bool = False) -> None:
-        on, _ = get_wifi_info()
-        self.wifi_switch.handler_block_by_func(self.on_wifi_switch)
-        self.wifi_switch.set_active(on)
-        self.wifi_switch.handler_unblock_by_func(self.on_wifi_switch)
-
-        for child in self.wifi_list_box.get_children():
-            self.wifi_list_box.remove(child)
-
-        if not on:
-            lbl = Gtk.Label(label="Wi-Fi desactivado")
-            lbl.get_style_context().add_class("notif-body")
-            self.wifi_list_box.pack_start(lbl, False, False, 8)
-        else:
-            nets = get_wifi_networks(rescan=rescan)
-            if not nets:
-                lbl = Gtk.Label(label="No se encontraron redes cercanas")
-                lbl.get_style_context().add_class("notif-body")
-                self.wifi_list_box.pack_start(lbl, False, False, 8)
-            for in_use, ssid, sig, locked in nets:
-                mark = "✔  " if in_use else "  "
-                lock_ic = "  " if locked else ""
-                btn = Gtk.Button()
-                btn.get_style_context().add_class("net-item")
-                if in_use:
-                    btn.get_style_context().add_class("net-active")
-                hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                l1 = Gtk.Label(label=f"{mark}{ssid}")
-                l1.set_xalign(0)
-                l2 = Gtk.Label(label=f"{sig}%{lock_ic}")
-                l2.get_style_context().add_class("tile-sub")
-                hb.pack_start(l1, True, True, 0)
-                hb.pack_end(l2, False, False, 0)
-                btn.add(hb)
-                btn.connect("clicked", lambda _b, s=ssid: self.connect_wifi(s))
-                self.wifi_list_box.pack_start(btn, False, False, 0)
-        self.wifi_list_box.show_all()
-
-    def connect_wifi(self, ssid: str) -> None:
-        rc = subprocess.call(["nmcli", "dev", "wifi", "connect", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if rc != 0:
-            self.launch_and_close(["luma-wifi"])
-        else:
-            self.refresh_wifi_page(rescan=False)
-
-    def on_wifi_switch(self, switch: Gtk.Switch, _pspec) -> None:
-        subprocess.call(["nmcli", "radio", "wifi", "on" if switch.get_active() else "off"], stderr=subprocess.DEVNULL)
-        GLib.timeout_add(450, lambda: (self.refresh_wifi_page(False), False)[1])
-
-    def refresh_bt_page(self) -> None:
-        on, _ = get_bt_info()
-        self.bt_switch.handler_block_by_func(self.on_bt_switch)
-        self.bt_switch.set_active(on)
-        self.bt_switch.handler_unblock_by_func(self.on_bt_switch)
-
-        for child in self.bt_list_box.get_children():
-            self.bt_list_box.remove(child)
-
-        if not on:
-            lbl = Gtk.Label(label="Bluetooth apagado")
-            lbl.get_style_context().add_class("notif-body")
-            self.bt_list_box.pack_start(lbl, False, False, 8)
-        else:
-            devs = get_bt_devices()
-            if not devs:
-                lbl = Gtk.Label(label="Sin dispositivos vinculados")
-                lbl.get_style_context().add_class("notif-body")
-                self.bt_list_box.pack_start(lbl, False, False, 8)
-            for mac, name, connected in devs:
-                btn = Gtk.Button()
-                btn.get_style_context().add_class("net-item")
-                if connected:
-                    btn.get_style_context().add_class("net-active")
-                hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                l1 = Gtk.Label(label=f"  {name}")
-                l1.set_xalign(0)
-                l2 = Gtk.Label(label="Conectado" if connected else "Conectar")
-                l2.get_style_context().add_class("tile-sub")
-                hb.pack_start(l1, True, True, 0)
-                hb.pack_end(l2, False, False, 0)
-                btn.add(hb)
-                btn.connect("clicked", lambda _b, m=mac, c=connected: self.toggle_bt_dev(m, c))
-                self.bt_list_box.pack_start(btn, False, False, 0)
-        self.bt_list_box.show_all()
-
-    def toggle_bt_dev(self, mac: str, connected: bool) -> None:
-        act = "disconnect" if connected else "connect"
-        subprocess.Popen(["bluetoothctl", act, mac], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        GLib.timeout_add(900, lambda: (self.refresh_bt_page(), False)[1])
-
-    def on_bt_switch(self, switch: Gtk.Switch, _pspec) -> None:
-        subprocess.call(["bluetoothctl", "power", "on" if switch.get_active() else "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        GLib.timeout_add(350, lambda: (self.refresh_bt_page(), False)[1])
-
-    def populate_notifs(self) -> None:
-        for child in self.notif_box.get_children():
-            self.notif_box.remove(child)
-        notifs = get_notifications()
-        if not notifs:
-            empty = Gtk.Label(label="Sin notificaciones recientes")
-            empty.get_style_context().add_class("notif-body")
-            empty.set_xalign(0)
-            self.notif_box.pack_start(empty, False, False, 2)
-        else:
-            for title, body in notifs:
-                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                card.get_style_context().add_class("notif-card")
-                t = Gtk.Label(label=title)
-                t.set_xalign(0)
-                t.get_style_context().add_class("notif-title")
-                card.pack_start(t, False, False, 0)
-                if body:
-                    b = Gtk.Label(label=body)
-                    b.set_xalign(0)
-                    b.get_style_context().add_class("notif-body")
-                    card.pack_start(b, False, False, 0)
-                self.notif_box.pack_start(card, False, False, 0)
-        self.notif_box.show_all()
-
-    def on_clear_notifs(self, _btn) -> None:
-        subprocess.call(["dunstctl", "history-clear"], stderr=subprocess.DEVNULL)
-        self.populate_notifs()
-
-    def on_toggle_air(self, _btn) -> None:
-        wifi_on, _ = get_wifi_info()
-        bt_on, _ = get_bt_info()
-        air_on = (not wifi_on) and (not bt_on)
-        if air_on:
-            subprocess.call(["nmcli", "radio", "all", "on"], stderr=subprocess.DEVNULL)
-            subprocess.call(["bluetoothctl", "power", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            subprocess.call(["nmcli", "radio", "all", "off"], stderr=subprocess.DEVNULL)
-            subprocess.call(["bluetoothctl", "power", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        GLib.timeout_add(400, self.refresh_network_tiles)
-
-    def refresh_network_tiles(self) -> bool:
-        w_on, w_sub = get_wifi_info()
-        b_on, b_sub = get_bt_info()
-        a_on = (not w_on) and (not b_on)
-        self.set_tile_state(self.tile_wifi, w_on, w_sub)
-        self.set_tile_state(self.tile_bt, b_on, b_sub)
-        self.set_tile_state(self.tile_air, a_on, "Activado" if a_on else "Desactivado")
-        return False
-
-    def on_toggle_night(self, _btn) -> None:
-        night_on = self.state.get("NIGHT", "off") == "on"
-        if night_on:
-            subprocess.Popen(["redshift", "-x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.state["NIGHT"] = "off"
-            self.set_tile_state(self.tile_night, False, "Desactivada")
-        else:
+        return None
+
+    def _read_battery(self) -> str:
+        try:
+            for d in sorted(os.listdir("/sys/class/power_supply")):
+                if not d.startswith("BAT"):
+                    continue
+                base = os.path.join("/sys/class/power_supply", d)
+                with open(os.path.join(base, "capacity"), "r", encoding="utf-8") as f:
+                    cap = int(f.read().strip())
+                with open(os.path.join(base, "status"), "r", encoding="utf-8") as f:
+                    st = f.read().strip()
+                ic = "" if st == "Charging" else ("" if cap > 80 else ("" if cap > 50 else ("" if cap > 25 else "")))
+                return f"{ic} {cap}%"
+        except Exception:
+            pass
+        return ""
+
+    def _get_wifi_info(self) -> tuple[bool, str]:
+        enabled = run_out(["nmcli", "radio", "wifi"], {"LC_ALL": "C"}) == "enabled"
+        if not enabled:
+            return False, "Desactivado"
+        devs = run_out(["nmcli", "-t", "-f", "type,state,connection", "dev"], {"LC_ALL": "C"})
+        for line in devs.splitlines():
+            parts = line.split(":", 2)
+            if len(parts) == 3 and parts[0] == "wifi" and parts[1] == "connected":
+                return True, parts[2][:14] or "Conectado"
+        return True, "Sin conexión"
+
+    def _get_bt_info(self) -> tuple[bool, str]:
+        out = run_out(["bluetoothctl", "show"])
+        for line in out.splitlines():
+            if "Powered:" in line:
+                on = line.split(":", 1)[1].strip() == "yes"
+                return on, "Encendido" if on else "Apagado"
+        return False, "Apagado"
+
+    def _get_notifications(self) -> list[dict]:
+        raw = run_out(["dunstctl", "history"])
+        if not raw:
+            return []
+        try:
+            items = json.loads(raw).get("data", [[]])[0]
+            res = []
+            for n in items[:3]:
+                t = n.get("summary", {}).get("data", "") or n.get("appname", {}).get("data", "Aviso")
+                b = n.get("body", {}).get("data", "")
+                res.append({"title": str(t).strip(), "body": str(b).replace("\n", " ").strip()})
+            return res
+        except Exception:
+            return []
+
+    def _load_initial(self) -> None:
+        self._wifi_on, self._wifi_sub = self._get_wifi_info()
+        self._bt_on, self._bt_sub = self._get_bt_info()
+        self._air_on = (not self._wifi_on) and (not self._bt_on)
+        prof = run_out(["powerprofilesctl", "get"])
+        if prof in ("power-saver", "balanced", "performance"):
+            self._power_profile = prof
+        self._notifications = self._get_notifications()
+        self.changed.emit()
+
+    @Slot()
+    def toggleWifi(self) -> None:
+        target = "off" if self._wifi_on else "on"
+        self._wifi_on = not self._wifi_on
+        self._wifi_sub = "Activando..." if self._wifi_on else "Desactivado"
+        self.changed.emit()
+
+        def worker() -> None:
+            subprocess.call(["nmcli", "radio", "wifi", target], stderr=subprocess.DEVNULL)
+            self._wifi_on, self._wifi_sub = self._get_wifi_info()
+            self._air_on = (not self._wifi_on) and (not self._bt_on)
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def toggleBt(self) -> None:
+        target = "off" if self._bt_on else "on"
+        self._bt_on = not self._bt_on
+        self._bt_sub = "Encendido" if self._bt_on else "Apagado"
+        self.changed.emit()
+
+        def worker() -> None:
+            subprocess.call(["bluetoothctl", "power", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._bt_on, self._bt_sub = self._get_bt_info()
+            self._air_on = (not self._wifi_on) and (not self._bt_on)
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def toggleAir(self) -> None:
+        turn_on = self._air_on
+        self._air_on = not self._air_on
+        self.changed.emit()
+
+        def worker() -> None:
+            act = "on" if turn_on else "off"
+            subprocess.call(["nmcli", "radio", "all", act], stderr=subprocess.DEVNULL)
+            subprocess.call(["bluetoothctl", "power", act], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_on, self._wifi_sub = self._get_wifi_info()
+            self._bt_on, self._bt_sub = self._get_bt_info()
+            self._air_on = (not self._wifi_on) and (not self._bt_on)
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def toggleNight(self) -> None:
+        self._night_on = not self._night_on
+        if self._night_on:
             subprocess.Popen(["redshift", "-P", "-O", "4200"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.state["NIGHT"] = "on"
-            self.set_tile_state(self.tile_night, True, "4200K")
-        write_state(self.state)
+            self._state["NIGHT"] = "on"
+        else:
+            subprocess.Popen(["redshift", "-x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._state["NIGHT"] = "off"
+        write_state(self._state)
+        self.changed.emit()
 
-    def on_vol_changed(self, widget: Gtk.Scale) -> None:
-        val = int(widget.get_value())
-        self.vol_pct.set_text(f"{val}%")
+    @Slot(int)
+    def setVolume(self, val: int) -> None:
+        self._volume = val
         subprocess.Popen(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{val}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.changed.emit()
 
-    def on_mute_click(self, _btn) -> None:
+    @Slot()
+    def toggleMute(self) -> None:
         subprocess.call(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], stderr=subprocess.DEVNULL)
-        self.vol_btn.set_label("" if get_mute() else "")
+        self._muted = not self._muted
+        self.changed.emit()
 
-    def on_bri_changed(self, widget: Gtk.Scale) -> None:
-        val = int(widget.get_value())
-        self.bri_pct.set_text(f"{val}%")
+    @Slot(int)
+    def setBrightness(self, val: int) -> None:
+        self._brightness = val
         subprocess.Popen(["brightnessctl", "set", f"{val}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.changed.emit()
 
-    def on_toggle_theme(self, _btn) -> None:
-        target = "light" if self.state.get("THEME", "dark") == "dark" else "dark"
-        self.launch_and_close(["luma-theme", target])
+    @Slot(str)
+    def setPowerProfile(self, profile: str) -> None:
+        self._power_profile = profile
+        subprocess.Popen(["powerprofilesctl", "set", profile], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.changed.emit()
 
-    def launch_and_close(self, cmd: list[str]) -> None:
-        self.close_clean()
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    @Slot(bool)
+    def refreshWifi(self, rescan: bool) -> None:
+        if rescan:
+            self._wifi_status = "Buscando redes cercanas..."
+            self.changed.emit()
 
-    def on_key(self, _widget, event: Gdk.EventKey) -> None:
-        if event.keyval == Gdk.KEY_Escape:
-            if self.stack.get_visible_child_name() != "main":
-                self.go_main()
-            else:
-                self.close_clean()
+        def worker() -> None:
+            self._wifi_on, self._wifi_sub = self._get_wifi_info()
+            nets: list[dict] = []
+            if self._wifi_on:
+                saved = set(run_out(["nmcli", "-t", "-f", "NAME", "connection", "show"], {"LC_ALL": "C"}).splitlines())
+                out = run_out(
+                    ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes" if rescan else "no"],
+                    {"LC_ALL": "C"},
+                )
+                seen: set[str] = set()
+                for line in out.splitlines():
+                    parts = line.split(":", 3)
+                    if len(parts) < 4:
+                        continue
+                    ssid = parts[1].strip()
+                    if not ssid or ssid in seen:
+                        continue
+                    seen.add(ssid)
+                    nets.append(
+                        {
+                            "inUse": parts[0].strip() == "*",
+                            "ssid": ssid,
+                            "signal": parts[2].strip(),
+                            "locked": bool(parts[3].strip() and parts[3].strip() != "--"),
+                            "saved": ssid in saved,
+                        }
+                    )
+                    if len(nets) >= 15:
+                        break
+            self._wifi_list = nets
+            if rescan:
+                self._wifi_status = ""
+            self.changed.emit()
 
-    def on_focus_out(self, *_args) -> None:
-        if not self.suppress_focus_close:
-            self.close_clean()
+        threading.Thread(target=worker, daemon=True).start()
 
-    def close_clean(self) -> None:
-        if os.path.exists(PID_FILE):
-            try:
-                os.remove(PID_FILE)
-            except OSError:
-                pass
-        Gtk.main_quit()
+    @Slot(str, str)
+    def connectWifi(self, ssid: str, password: str) -> None:
+        self._wifi_status = f"Conectando a {ssid}..."
+        self.changed.emit()
+
+        def worker() -> None:
+            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+            if password:
+                cmd.extend(["password", password])
+            rc = subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_status = f"✔ Conectado a {ssid}" if rc == 0 else f"✗ Error al conectar a {ssid}"
+            self.changed.emit()
+            if rc == 0:
+                self.refreshWifi(False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str)
+    def disconnectWifi(self, ssid: str) -> None:
+        def worker() -> None:
+            subprocess.call(["nmcli", "connection", "down", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_status = f"Desconectado de {ssid}"
+            self.refreshWifi(False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str)
+    def forgetWifi(self, ssid: str) -> None:
+        def worker() -> None:
+            subprocess.call(["nmcli", "connection", "delete", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._wifi_status = f"Red «{ssid}» olvidada"
+            self.refreshWifi(False)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def refreshBt(self) -> None:
+        def worker() -> None:
+            self._bt_on, self._bt_sub = self._get_bt_info()
+            devs: list[dict] = []
+            if self._bt_on:
+                for line in run_out(["bluetoothctl", "devices", "Paired"]).splitlines():
+                    parts = line.split(" ", 2)
+                    if len(parts) == 3 and parts[0] == "Device":
+                        mac, name = parts[1], parts[2]
+                        conn = "Connected: yes" in run_out(["bluetoothctl", "info", mac])
+                        devs.append({"mac": mac, "name": name, "connected": conn})
+            self._bt_list = devs
+            self.changed.emit()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str, bool)
+    def toggleBtDevice(self, mac: str, connected: bool) -> None:
+        def worker() -> None:
+            act = "disconnect" if connected else "connect"
+            subprocess.call(["bluetoothctl", act, mac], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.refreshBt()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot()
+    def clearNotifications(self) -> None:
+        subprocess.call(["dunstctl", "history-clear"], stderr=subprocess.DEVNULL)
+        self._notifications = []
+        self.changed.emit()
+
+    @Slot()
+    def openDisplays(self) -> None:
+        subprocess.Popen(["luma-displays"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def openPower(self) -> None:
+        subprocess.Popen(["luma-power"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def openWifiAdvanced(self) -> None:
+        subprocess.Popen(["nm-connection-editor"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def openBtManager(self) -> None:
+        subprocess.Popen(["blueman-manager"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.closeWindow()
+
+    @Slot()
+    def closeWindow(self) -> None:
+        self._view.hide()
+
+    def refreshAsync(self) -> None:
+        self._volume = self._read_volume()
+        self._muted = "yes" in run_out(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
+        bri = self._read_brightness()
+        if bri is not None:
+            self._brightness = bri
+        self._battery_text = self._read_battery()
+        self.changed.emit()
+        threading.Thread(target=self._load_initial, daemon=True).start()
 
 
 if __name__ == "__main__":
-    toggle_existing()
-    ActionCenter()
-    Gtk.main()
+    daemon_mode = "--daemon" in sys.argv
+    send_toggle_if_running(daemon_mode)
+
+    app = QGuiApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    signal.signal(signal.SIGTERM, lambda *_: (cleanup_pid(), app.quit()))
+
+    view = QQuickView()
+    view.setColor(QColor("transparent"))
+    view.setFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+    view.setResizeMode(QQuickView.SizeViewToRootObject)
+
+    backend = ControlBackend(view)
+    view.rootContext().setContextProperty("backend", backend)
+    view.setSource(QUrl.fromLocalFile(QML_FILE))
+
+    def position_and_show() -> None:
+        screen = app.primaryScreen()
+        if screen:
+            geom = screen.availableGeometry()
+            view.setPosition(geom.x() + geom.width() - 392, geom.y() + 36)
+        backend.panelOpened.emit()
+        view.show()
+        view.requestActivate()
+        backend.refreshAsync()
+
+    def handle_sigusr1(*_args) -> None:
+        QTimer.singleShot(0, lambda: view.hide() if view.isVisible() else position_and_show())
+
+    signal.signal(signal.SIGUSR1, handle_sigusr1)
+
+    # Timer ligero para procesar señales POSIX en el loop de Qt
+    sig_timer = QTimer()
+    sig_timer.start(100)
+    sig_timer.timeout.connect(lambda: None)
+
+    view.activeChanged.connect(lambda: view.hide() if not view.isActive() else None)
+    if not daemon_mode:
+        position_and_show()
+
+    sys.exit(app.exec())

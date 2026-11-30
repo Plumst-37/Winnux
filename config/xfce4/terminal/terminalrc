@@ -1,0 +1,16 @@
+[Configuration]
+BackgroundMode=TERMINAL_BACKGROUND_TRANSPARENT
+BackgroundDarkness=0.900000
+ColorBackground=#18181B
+ColorForeground=#F8FAFC
+ColorCursor=#3B82F6
+ColorSelection=#27272A
+FontName=JetBrains Mono 10
+MiscAlwaysShowTabs=FALSE
+MiscBell=FALSE
+MiscBordersDefault=FALSE
+MiscCursorBlinks=TRUE
+MiscDefaultGeometry=96x26
+MiscMenubarDefault=FALSE
+MiscShowUnsafePasteDialog=FALSE
+ScrollingLines=5000

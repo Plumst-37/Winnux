@@ -5,6 +5,7 @@
 export XDG_CURRENT_DESKTOP="LumaDE"
 export XDG_SESSION_DESKTOP="lumade"
 export DESKTOP_SESSION="lumade"
+export XDG_SESSION_TYPE="x11"
 export GSK_RENDERER="cairo"
 export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
 
@@ -19,9 +20,10 @@ if [ -f "$STATE_FILE" ]; then
     source "$STATE_FILE"
 fi
 
-# Asegurar fondo oscuro morado y cursor estándar en X11 desde el primer instante
+# Asegurar fondo oscuro morado, cursor estándar y acceso X11 local para AnyDesk/servicios
 xsetroot -solid "#0D0B14" &
 xsetroot -cursor_name left_ptr &
+command -v xhost >/dev/null 2>&1 && xhost +SI:localuser:root >/dev/null 2>&1 || true
 
 # Repetición de teclado cómoda
 xset r rate 300 35 &
@@ -59,11 +61,20 @@ fi
 
 # Restaurar o auto-detectar múltiples pantallas y vigilar conexiones HDMI/DP
 if command -v luma-displays >/dev/null 2>&1; then
-    luma-displays --restore
+    luma-displays --restore --no-bar
 fi
 if command -v luma-displays-watch >/dev/null 2>&1; then
     pkill -x luma-displays-w 2>/dev/null || true
     luma-displays-watch &
+fi
+
+# Historial de portapapeles y Centro de Acción residente (apertura instantánea)
+if command -v luma-clipd >/dev/null 2>&1; then
+    pkill -x luma-clipd 2>/dev/null || true
+    luma-clipd &
+fi
+if command -v luma-control >/dev/null 2>&1; then
+    luma-control --daemon &
 fi
 
 # Fondo de pantalla

@@ -76,49 +76,57 @@ class VolumeSlider(Gtk.Window):
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
         self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
-        self.set_default_size(290, 56)
+        self.set_app_paintable(True)
+        self.set_default_size(300, 56)
+
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.set_visual(visual)
 
         css = b"""
         window {
-            background-color: #161322;
-            border: 1px solid #3A3159;
-            border-radius: 12px;
+            background-color: rgba(24, 24, 27, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 16px;
         }
         label {
-            color: #F3F0FA;
+            color: #F8FAFC;
             font-family: Inter, Sans;
-            font-size: 13px;
+            font-size: 12.5px;
             font-weight: 600;
         }
         button {
             background-color: transparent;
             border: none;
-            color: #C084FC;
-            font-family: "Font Awesome 5 Free", Inter, Sans;
+            color: #F8FAFC;
+            font-family: FontAwesome, Inter, Sans;
             font-size: 14px;
-            padding: 2px 6px;
-            border-radius: 6px;
+            padding: 4px 8px;
+            border-radius: 12px;
+            transition: all 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
         }
         button:hover {
-            background-color: #2A2342;
+            background-color: rgba(255, 255, 255, 0.11);
         }
         scale trough {
-            background-color: #2A2342;
-            border-radius: 6px;
-            min-height: 8px;
+            background-color: rgba(9, 9, 11, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 999px;
+            min-height: 20px;
         }
         scale highlight {
-            background-color: #9D6BFF;
-            border-radius: 6px;
-            min-height: 8px;
+            background-color: #FFFFFF;
+            border-radius: 999px;
+            min-height: 20px;
         }
         scale slider {
-            background-color: #F3F0FA;
-            border: 2px solid #9D6BFF;
-            border-radius: 50%;
-            min-width: 16px;
-            min-height: 16px;
-            margin: -4px 0;
+            background-color: #FFFFFF;
+            border: 2px solid #3B82F6;
+            border-radius: 999px;
+            min-width: 18px;
+            min-height: 18px;
+            margin: 0;
         }
         """
         provider = Gtk.CssProvider()

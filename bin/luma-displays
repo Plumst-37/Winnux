@@ -47,14 +47,15 @@ def get_outputs() -> tuple[list[dict], list[str]]:
     return connected, disconnected
 
 
-def refresh_desktop() -> None:
+def refresh_desktop(start_bar: bool = True) -> None:
     theme = get_theme()
     wp = os.path.join(CONFIG_DIR, "wallpapers", f"luma-{theme}.png")
     if os.path.exists(wp):
         subprocess.Popen(["feh", "--bg-fill", wp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    launch = os.path.join(CONFIG_DIR, "polybar", "launch.sh")
-    if os.path.exists(launch):
-        subprocess.Popen(["setsid", "-f", launch], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if start_bar:
+        launch = os.path.join(CONFIG_DIR, "polybar", "launch.sh")
+        if os.path.exists(launch):
+            subprocess.Popen(["setsid", "-f", launch], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def save_and_run(args: list[str]) -> None:
@@ -118,63 +119,80 @@ class DisplaysWindow(Gtk.Window):
         self.set_decorated(False)
         self.set_resizable(False)
         self.set_keep_above(True)
+        self.set_app_paintable(True)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_default_size(400, 100)
 
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.set_visual(visual)
+
         css = b"""
         window {
-            background-color: #14111F;
-            border: 1px solid #4A3E70;
-            border-radius: 18px;
+            background-color: rgba(28, 28, 30, 0.84);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 20px;
         }
         .title {
-            color: #F5F2FC;
+            color: #F4F4F5;
             font-family: "Inter SemiBold", Inter, Sans;
             font-size: 15px;
             font-weight: 700;
         }
         .sub {
-            color: #9C94B8;
+            color: #A1A1AA;
             font-family: Inter, Sans;
             font-size: 11.5px;
         }
         .card {
-            background-color: #1E192E;
-            border: 1px solid #332B4D;
-            border-radius: 12px;
-            padding: 10px 12px;
+            background-color: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 14px;
+            padding: 12px 14px;
         }
         .btn {
-            background-color: #1E192E;
-            border: 1px solid #332B4D;
-            border-radius: 11px;
-            color: #F5F2FC;
+            background-color: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 10px;
+            color: #F4F4F5;
             font-family: FontAwesome, Inter, Sans;
             font-size: 12px;
-            padding: 10px 14px;
+            padding: 8px 14px;
+            outline: none;
+            box-shadow: none;
+            transition: all 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
         }
         .btn:hover {
-            background-color: #2F2152;
-            border-color: #9D6BFF;
+            background-color: rgba(255, 255, 255, 0.15);
+        }
+        .btn:active {
+            transform: scale(0.97);
         }
         .btn-primary {
-            background-color: #2F2152;
-            border: 1px solid #9D6BFF;
+            background-color: #E4E4E7;
+            border-color: #E4E4E7;
+            color: #18181B;
+        }
+        .btn-primary label {
+            color: #18181B;
         }
         .close-btn {
-            background-color: #211C33;
-            border: 1px solid #362D54;
-            border-radius: 8px;
-            color: #E8E2F7;
+            background-color: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 10px;
+            color: #F4F4F5;
             font-family: FontAwesome, Inter, Sans;
             font-size: 12px;
-            padding: 4px 10px;
+            padding: 10px;
+            outline: none;
+            box-shadow: none;
+            transition: all 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
         }
         .close-btn:hover {
-            border-color: #FB7185;
-            color: #FB7185;
+            background-color: rgba(255, 255, 255, 0.15);
         }
-        label { color: #F5F2FC; font-family: Inter, Sans; }
+        label { color: #F4F4F5; font-family: Inter, Sans; }
         """
         provider = Gtk.CssProvider()
         provider.load_from_data(css)
@@ -254,6 +272,7 @@ class DisplaysWindow(Gtk.Window):
 
 
 if __name__ == "__main__":
+    no_bar = "--no-bar" in sys.argv
     if len(sys.argv) > 1:
         arg = sys.argv[1]
         if arg == "--auto":
@@ -261,7 +280,7 @@ if __name__ == "__main__":
         elif arg == "--restore":
             if os.path.exists(SAVED_SCRIPT):
                 subprocess.call(["bash", SAVED_SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                refresh_desktop()
+                refresh_desktop(start_bar=not no_bar)
             else:
                 apply_mode("extend-right")
         sys.exit(0)

@@ -91,15 +91,15 @@ Rectangle {
         anchors.verticalCenterOffset: 36
         spacing: 14
 
-        // Avatar circular con aro violeta
+        // Avatar circular Space Gray
         Rectangle {
             width: 84
             height: 84
             radius: 42
             anchors.horizontalCenter: parent.horizontalCenter
-            color: "#CC1B162B"
-            border.color: "#9D6BFF"
-            border.width: 2.5
+            color: "#CC18181B"
+            border.color: "#3F3F46"
+            border.width: 2
 
             Text {
                 anchors.centerIn: parent
@@ -161,8 +161,8 @@ Rectangle {
                 width: 246
                 height: 40
                 radius: 20
-                color: "#CC181426"
-                border.color: passwordField.activeFocus ? "#9D6BFF" : "#463D66"
+                color: "#CC18181B"
+                border.color: passwordField.activeFocus ? "#E4E4E7" : "#3F3F46"
                 border.width: passwordField.activeFocus ? 1.8 : 1
 
                 TextInput {
@@ -199,7 +199,7 @@ Rectangle {
                 width: 40
                 height: 40
                 radius: 20
-                color: loginMouse.containsMouse ? "#B084FF" : "#9D6BFF"
+                color: loginMouse.containsMouse ? "#FFFFFF" : "#E4E4E7"
 
                 Text {
                     anchors.centerIn: parent

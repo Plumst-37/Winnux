@@ -57,28 +57,41 @@ echo -e "\033[1;35m╔═══════════════════�
 echo -e "\033[1;35m║\033[0m        \033[1;37m✨ Instalador Multi-Distro de LumaDE ✨\033[0m          \033[1;35m║\033[0m"
 echo -e "\033[1;35m╚══════════════════════════════════════════════════════════╝\033[0m"
 
-# 1. Instalar dependencias según la distribución Linux
+# 1. Detectar distribución (/etc/os-release) e instalar dependencias
+detect_distro() {
+    if [ -r /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        echo "${ID:-unknown} ${ID_LIKE:-}"
+    else
+        echo "unknown"
+    fi
+}
+
 install_lumade_packages() {
-    if command -v apt-get >/dev/null 2>&1; then
-        echo "[1/5] Detectado sistema Debian/Ubuntu/Mint (apt-get)..."
+    local distro_info
+    distro_info="$(detect_distro)"
+
+    if echo "$distro_info" | grep -qiE 'debian|ubuntu|mint|pop' || command -v apt-get >/dev/null 2>&1; then
+        echo "[1/5] Detectado sistema Debian/Ubuntu (${distro_info%% *}) via apt-get..."
         local core_pkgs=(
             openbox picom polybar rofi dunst feh nemo xfce4-terminal
             papirus-icon-theme network-manager-gnome pavucontrol xdotool
             brightnessctl playerctl xfce4-power-manager scrot xclip
             lxappearance arandr xfce4-taskmanager mousepad ristretto
-            galculator blueman python3-tk wmctrl x11-xserver-utils xinput
+            galculator blueman python3-gi python3-cairo gir1.2-gtk-3.0
+            python3-pyside6.qtquick python3-pyside6.qtqml
+            fonts-jetbrains-mono wmctrl x11-xserver-utils xinput
         )
         local opt_pkgs=(
             plank lxpolkit i3lock fonts-font-awesome fonts-inter fonts-dejavu redshift xcape
-            wine wine32 wine64 winetricks dxvk libfaudio0 vulkan-tools mesa-vulkan-drivers
         )
         local missing=()
         for pkg in "${core_pkgs[@]}"; do
             dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
         done
-        sudo dpkg --add-architecture i386 >/dev/null 2>&1 || true
-        sudo apt-get update -qq || true
         if [ ${#missing[@]} -gt 0 ]; then
+            sudo apt-get update -qq || true
             echo "Instalando paquetes base: ${missing[*]}"
             sudo apt-get install -y "${missing[@]}"
         fi
@@ -88,36 +101,36 @@ install_lumade_packages() {
             fi
         done
 
-    elif command -v pacman >/dev/null 2>&1; then
-        echo "[1/5] Detectado sistema Arch/Manjaro/EndeavourOS (pacman)..."
+    elif echo "$distro_info" | grep -qiE 'arch|manjaro|endeavouros' || command -v pacman >/dev/null 2>&1; then
+        echo "[1/5] Detectado sistema Arch Linux (${distro_info%% *}) via pacman..."
         local core_pkgs=(
             openbox picom polybar rofi dunst feh nemo xfce4-terminal
-            papirus-icon-theme ttf-font-awesome ttf-dejavu network-manager-applet
-            pavucontrol xdotool brightnessctl playerctl xfce4-power-manager
-            scrot xclip lxappearance arandr xfce4-taskmanager mousepad ristretto
-            galculator blueman tk wmctrl xorg-xsetroot xorg-xset xorg-xinput
+            papirus-icon-theme ttf-font-awesome ttf-jetbrains-mono ttf-dejavu
+            network-manager-applet pavucontrol xdotool brightnessctl playerctl
+            xfce4-power-manager scrot xclip lxappearance arandr xfce4-taskmanager
+            mousepad ristretto galculator blueman python-gobject python-cairo
+            gtk3 qt6-declarative wmctrl xorg-xsetroot xorg-xset xorg-xinput
         )
         local opt_pkgs=(
             plank lxsession polkit-gnome i3lock inter-font redshift xcape
-            wine winetricks faudio lib32-faudio vulkan-icd-loader lib32-vulkan-icd-loader
         )
         sudo pacman -Sy --noconfirm --needed "${core_pkgs[@]}"
         for pkg in "${opt_pkgs[@]}"; do
             sudo pacman -S --noconfirm --needed "$pkg" >/dev/null 2>&1 || true
         done
 
-    elif command -v dnf >/dev/null 2>&1; then
-        echo "[1/5] Detectado sistema Fedora/Nobara (dnf)..."
+    elif echo "$distro_info" | grep -qiE 'fedora|nobara|rhel' || command -v dnf >/dev/null 2>&1; then
+        echo "[1/5] Detectado sistema Fedora (${distro_info%% *}) via dnf..."
         local core_pkgs=(
             openbox picom polybar rofi dunst feh nemo xfce4-terminal
-            papirus-icon-theme fontawesome-fonts dejavu-sans-fonts NetworkManager-applet
-            pavucontrol xdotool brightnessctl playerctl xfce4-power-manager
-            scrot xclip lxappearance arandr xfce4-taskmanager mousepad ristretto
-            galculator blueman python3-tkinter wmctrl xsetroot xset xinput
+            papirus-icon-theme fontawesome-fonts jetbrains-mono-fonts dejavu-sans-fonts
+            NetworkManager-applet pavucontrol xdotool brightnessctl playerctl
+            xfce4-power-manager scrot xclip lxappearance arandr xfce4-taskmanager
+            mousepad ristretto galculator blueman python3-gobject python3-cairo
+            gtk3 qt6-qtdeclarative wmctrl xsetroot xset xinput
         )
         local opt_pkgs=(
             plank lxpolkit polkit-gnome i3lock rsms-inter-fonts redshift xcape
-            wine winetricks vulkan-loader vulkan-tools
         )
         sudo dnf install -y "${core_pkgs[@]}"
         for pkg in "${opt_pkgs[@]}"; do
@@ -148,6 +161,24 @@ install_lumade_packages() {
 
 install_lumade_packages
 
+# Verificar dependencias esenciales antes de instalar archivos
+for req in openbox polybar rofi nemo python3; do
+    if ! command -v "$req" >/dev/null 2>&1; then
+        echo "[✗] Falta la dependencia obligatoria: $req"
+        exit 1
+    fi
+done
+
+# Respaldo automático de configuraciones previas
+BACKUP_DIR="${HOME}/.config/lumade-backup-$(date +%F_%H%M%S)"
+if [ -d "${CONFIG_DEST}" ] || [ -f "${HOME}/.config/gtk-3.0/gtk.css" ]; then
+    mkdir -p "$BACKUP_DIR"
+    cp -a "${CONFIG_DEST}" "$BACKUP_DIR/" 2>/dev/null || true
+    cp -a "${HOME}/.config/gtk-3.0" "$BACKUP_DIR/" 2>/dev/null || true
+    cp -a "${HOME}/.config/xfce4/terminal" "$BACKUP_DIR/" 2>/dev/null || true
+    echo "[+] Respaldo previo guardado en ${BACKUP_DIR}"
+fi
+
 # 2. Generar wallpapers morados
 echo "[2/5] Preparando fondos de pantalla..."
 python3 "${SCRIPT_DIR}/wallpapers/generate_wallpapers.py"
@@ -159,6 +190,11 @@ mkdir -p "${CONFIG_DEST}" "${THEME_DEST}" "${BIN_DEST}" "${HOME}/.config/gtk-3.0
 cp -r "${SCRIPT_DIR}/config/"* "${CONFIG_DEST}/"
 cp -r "${SCRIPT_DIR}/wallpapers" "${CONFIG_DEST}/"
 chmod +x "${CONFIG_DEST}/polybar/launch.sh"
+
+# Aplicar CSS unificado de Nemo/GTK3 y Terminal
+mkdir -p "${HOME}/.config/gtk-3.0" "${HOME}/.config/xfce4/terminal"
+[ -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" ] && cp "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" "${HOME}/.config/gtk-3.0/gtk.css"
+[ -f "${SCRIPT_DIR}/config/xfce4/terminal/terminalrc" ] && cp "${SCRIPT_DIR}/config/xfce4/terminal/terminalrc" "${HOME}/.config/xfce4/terminal/terminalrc"
 
 # Enlaces de color por defecto (Dark)
 ln -sf "${CONFIG_DEST}/polybar/colors-dark.ini" "${CONFIG_DEST}/polybar/colors.ini"
@@ -320,14 +356,14 @@ fi
 
 # 4. Instalar comandos y sesión
 echo "[4/5] Instalando scripts en ${BIN_DEST} y sesión del sistema..."
-cp "${SCRIPT_DIR}/bin/"* "${BIN_DEST}/"
+find "${SCRIPT_DIR}/bin" -maxdepth 1 -type f -exec cp {} "${BIN_DEST}/" \;
 chmod +x "${BIN_DEST}/luma-"*
 
 # Añadir ~/.local/bin al PATH si hace falta y también enlazar en /usr/local/bin para la sesión global
 sudo mkdir -p /usr/local/bin /usr/share/xsessions
 sudo cp "${SCRIPT_DIR}/session/luma-session" /usr/local/bin/luma-session
 sudo chmod +x /usr/local/bin/luma-session
-for cmd in luma-spotlight luma-launchpad luma-control luma-audio luma-wifi luma-bt luma-windows luma-wifi-status luma-vol-status luma-battery-status luma-power luma-theme luma-screenshot luma-help luma-welcome luma-displays luma-displays-watch; do
+for cmd in luma-spotlight luma-launchpad luma-control luma-audio luma-wifi luma-bt luma-windows luma-wifi-status luma-vol-status luma-battery-status luma-power luma-theme luma-screenshot luma-help luma-welcome luma-displays luma-displays-watch luma-clipd luma-clipboard; do
     if [ -f "${SCRIPT_DIR}/bin/${cmd}" ]; then
         sudo cp "${SCRIPT_DIR}/bin/${cmd}" "/usr/local/bin/${cmd}"
         sudo chmod +x "/usr/local/bin/${cmd}"

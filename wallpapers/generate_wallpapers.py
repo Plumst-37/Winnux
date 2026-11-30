@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera fondos de pantalla minimalistas morado/lavanda estilo macOS en PNG puro."""
+"""Genera fondos de pantalla minimalistas Space Gray / Titanio estilo macOS en PNG puro."""
 import math
 import os
 import struct
@@ -44,19 +44,24 @@ def generate_wallpaper(path: str, mode: str, width: int = 1280, height: int = 72
         ny = y / height
         for x in range(width):
             nx = x / width
-            wave1 = math.sin(nx * 3.0 + ny * 1.6) * 0.5 + 0.5
-            wave2 = math.cos(nx * 2.1 - ny * 2.5) * 0.5 + 0.5
-            glow1 = math.exp(-((nx - 0.65) ** 2 + (ny - 0.35) ** 2) * 4.5)
-            glow2 = math.exp(-((nx - 0.30) ** 2 + (ny - 0.70) ** 2) * 5.5)
+            wave1 = math.sin(nx * 2.8 + ny * 1.5) * 0.5 + 0.5
+            wave2 = math.cos(nx * 2.0 - ny * 2.3) * 0.5 + 0.5
+            glow1 = math.exp(-((nx - 0.66) ** 2 + (ny - 0.36) ** 2) * 4.2)
+            glow2 = math.exp(-((nx - 0.28) ** 2 + (ny - 0.72) ** 2) * 5.0)
 
             if mode == "dark":
-                r = lerp(20, 68, ny * 0.6 + wave1 * 0.4) + glow1 * 85 + glow2 * 48
-                g = lerp(14, 32, ny * 0.5 + wave2 * 0.5) + glow1 * 32 + glow2 * 22
-                b = lerp(42, 118, nx * 0.4 + wave1 * 0.6) + glow1 * 125 + glow2 * 85
+                # Space Gray / Grafito / Titanio oscuro estilo macOS
+                base = lerp(14, 34, ny * 0.55 + wave1 * 0.45)
+                shine = glow1 * 38 + glow2 * 22 + wave2 * 6
+                r = base + shine * 0.94
+                g = base + shine * 0.96
+                b = base + shine * 1.04
             else:
-                r = lerp(236, 250, wave1 * 0.5 + ny * 0.3) - glow1 * 10
-                g = lerp(226, 242, wave2 * 0.5 + ny * 0.4) - glow1 * 18
-                b = lerp(248, 255, nx * 0.4 + wave1 * 0.4) + glow1 * 6
+                # Plata / Gris claro limpio
+                base = lerp(226, 244, wave1 * 0.5 + ny * 0.35)
+                r = base - glow1 * 8
+                g = base - glow1 * 6
+                b = base + glow2 * 4
 
             buf[idx] = max(0, min(255, int(r)))
             buf[idx + 1] = max(0, min(255, int(g)))
@@ -70,4 +75,4 @@ if __name__ == "__main__":
     out_dir = os.path.dirname(os.path.abspath(__file__))
     generate_wallpaper(os.path.join(out_dir, "luma-dark.png"), "dark")
     generate_wallpaper(os.path.join(out_dir, "luma-light.png"), "light")
-    print("Wallpapers morados generados correctamente.")
+    print("Wallpapers Space Gray generados correctamente.")

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Selector de historial de portapapeles (Super + V) para LumaDE
+CONFIG_DIR="${HOME}/.config/lumade"
+HIST_FILE="/tmp/luma-clipboard.json"
+
+if [ ! -f "$HIST_FILE" ]; then
+    notify-send "Portapapeles" "El historial está vacío" 2>/dev/null || true
+    exit 0
+fi
+
+chosen=$(python3 - "$HIST_FILE" <<'PY' | rofi -dmenu -i -p "📋  Portapapeles" -theme "${CONFIG_DIR}/rofi/spotlight.rasi"
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    items = json.load(f)
+for idx, item in enumerate(items):
+    preview = item.replace("\n", " ↵ ").strip()[:90]
+    print(f"{idx}: {preview}")
+PY
+)
+
+[ -z "$chosen" ] && exit 0
+idx="${chosen%%:*}"
+
+python3 - "$HIST_FILE" "$idx" <<'PY' | xclip -selection clipboard
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    items = json.load(f)
+i = int(sys.argv[2])
+if 0 <= i < len(items):
+    sys.stdout.write(items[i])
+PY
+
+notify-send "Portapapeles" "Texto copiado (listo para pegar con Ctrl+V)" 2>/dev/null || true

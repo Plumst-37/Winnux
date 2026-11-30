@@ -16,10 +16,10 @@ configuration {
 
 window {
     width: 860px;
-    background-color: #14111FF5;
+    background-color: @bg;
     border: 1px;
-    border-color: #4A3E70;
-    border-radius: 20px;
+    border-color: @border-col;
+    border-radius: 22px;
     padding: 26px;
 }
 
@@ -28,10 +28,10 @@ mainbox {
 }
 
 inputbar {
-    background-color: #211C33;
+    background-color: @bg-alt;
     border: 1px;
-    border-color: #362D54;
-    border-radius: 14px;
+    border-color: @border-col;
+    border-radius: 12px;
     padding: 11px 18px;
     margin: 0px 160px;
     spacing: 12px;
@@ -40,13 +40,13 @@ inputbar {
 
 prompt {
     font: "FontAwesome 12";
-    text-color: #C084FC;
+    text-color: @accent;
 }
 
 entry {
     font: "Inter Medium 11";
     placeholder: "Buscar en Launchpad...";
-    placeholder-color: #7D7499;
+    placeholder-color: @fg-muted;
 }
 
 listview {
@@ -60,15 +60,15 @@ listview {
 element {
     orientation: vertical;
     padding: 16px 10px;
-    border-radius: 14px;
+    border-radius: 16px;
     spacing: 10px;
 }
 
 element selected {
-    background-color: #36255C;
+    background-color: @accent-bg;
     border: 1px;
-    border-color: #9D6BFF;
-    text-color: #FFFFFF;
+    border-color: @accent;
+    text-color: #18181B;
 }
 
 element-icon {

@@ -15,7 +15,7 @@ terminal-border: "0"
     width = 100%
     align = "center"
     text = "LumaDE"
-    color = "#C084FC"
+    color = "#F8FAFC"
     font = "DejaVu Sans Bold 24"
 }
 
@@ -25,7 +25,7 @@ terminal-border: "0"
     width = 100%
     align = "center"
     text = "Selecciona el sistema para iniciar"
-    color = "#9C94B8"
+    color = "#A1A1AA"
     font = "DejaVu Sans Regular 13"
 }
 
@@ -53,7 +53,7 @@ terminal-border: "0"
     width = 100%
     align = "center"
     text = "Iniciando automáticamente en %d s"
-    color = "#9D6BFF"
+    color = "#A1A1AA"
     font = "DejaVu Sans Regular 13"
 }
 
