@@ -208,17 +208,15 @@ EFFECTS="auto"
 EOF
 fi
 
-# CSS ligero para barra inferior oscura moderna en XFCE Panel
-cat > "${HOME}/.config/gtk-3.0/gtk.css" <<'EOF'
-.xfce4-panel {
-    background-color: rgba(20, 20, 24, 0.90);
-    color: #F4F4F5;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-.xfce4-panel button {
-    border-radius: 6px;
-}
-EOF
+# Icono de inicio Winnux y CSS moderno para barra inferior en XFCE Panel
+mkdir -p "${HOME}/.local/share/icons/hicolor/scalable/apps"
+[ -f "${SCRIPT_DIR}/config/icons/winnux-start.svg" ] && cp -f "${SCRIPT_DIR}/config/icons/winnux-start.svg" "${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-start.svg"
+gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
+sed -i "s|value=\"winnux-start\"|value=\"${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-start.svg\"|" "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+
+if [ -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" ]; then
+    cp -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" "${HOME}/.config/gtk-3.0/gtk.css"
+fi
 
 # Lanzadores e integración de doble clic Windows (.exe/.msi/.bat/.lnk) aislada a Winnux
 APP_DIR="${HOME}/.local/share/applications"

@@ -5,17 +5,17 @@
     <value type="int" value="1"/>
     <property name="dark-mode" type="bool" value="true"/>
     <property name="panel-1" type="empty">
-      <property name="position" type="string" value="p=8;x=683;y=748"/>
+      <property name="position" type="string" value="p=8;x=683;y=746"/>
       <property name="length" type="uint" value="100"/>
       <property name="position-locked" type="bool" value="true"/>
       <property name="icon-size" type="uint" value="22"/>
-      <property name="size" type="uint" value="40"/>
+      <property name="size" type="uint" value="44"/>
       <property name="background-style" type="uint" value="1"/>
       <property name="background-rgba" type="array">
-        <value type="double" value="0.08"/>
-        <value type="double" value="0.08"/>
-        <value type="double" value="0.10"/>
-        <value type="double" value="0.90"/>
+        <value type="double" value="0.06"/>
+        <value type="double" value="0.06"/>
+        <value type="double" value="0.09"/>
+        <value type="double" value="0.92"/>
       </property>
       <property name="plugin-ids" type="array">
         <value type="int" value="1"/>
@@ -33,12 +33,25 @@
     </property>
   </property>
   <property name="plugins" type="empty">
-    <property name="plugin-1" type="string" value="whiskermenu"/>
+    <property name="plugin-1" type="string" value="whiskermenu">
+      <property name="button-icon" type="string" value="winnux-start"/>
+      <property name="show-button-icon" type="bool" value="true"/>
+      <property name="show-button-title" type="bool" value="false"/>
+      <property name="view-mode" type="int" value="0"/>
+      <property name="menu-width" type="int" value="640"/>
+      <property name="menu-height" type="int" value="520"/>
+      <property name="menu-opacity" type="int" value="95"/>
+      <property name="position-search-alternate" type="bool" value="true"/>
+      <property name="position-categories-alternate" type="bool" value="true"/>
+      <property name="position-profile-alternate" type="bool" value="true"/>
+      <property name="position-commands-alternate" type="bool" value="true"/>
+    </property>
     <property name="plugin-2" type="string" value="tasklist">
       <property name="flat-buttons" type="bool" value="true"/>
       <property name="show-handle" type="bool" value="false"/>
       <property name="show-labels" type="bool" value="true"/>
       <property name="grouping" type="uint" value="1"/>
+      <property name="middle-click" type="uint" value="1"/>
     </property>
     <property name="plugin-3" type="string" value="separator">
       <property name="expand" type="bool" value="true"/>
@@ -51,7 +64,7 @@
     </property>
     <property name="plugin-5" type="string" value="systray">
       <property name="square-icons" type="bool" value="true"/>
-      <property name="icon-size" type="int" value="18"/>
+      <property name="icon-size" type="int" value="16"/>
     </property>
     <property name="plugin-6" type="string" value="pulseaudio">
       <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
@@ -59,9 +72,11 @@
     <property name="plugin-7" type="string" value="power-manager-plugin"/>
     <property name="plugin-8" type="string" value="notification-plugin"/>
     <property name="plugin-9" type="string" value="clock">
-      <property name="digital-layout" type="uint" value="3"/>
+      <property name="digital-layout" type="uint" value="1"/>
       <property name="digital-time-format" type="string" value="%H:%M"/>
       <property name="digital-date-format" type="string" value="%d %b"/>
+      <property name="digital-time-font" type="string" value="Inter SemiBold 10"/>
+      <property name="digital-date-font" type="string" value="Inter 8"/>
     </property>
     <property name="plugin-10" type="string" value="actions">
       <property name="appearance" type="uint" value="0"/>

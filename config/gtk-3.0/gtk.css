@@ -1,16 +1,99 @@
-/* Ajustes de espaciado para Nemo. Los colores siguen el tema GTK activo. */
-.nemo-window .primary-toolbar {
-    padding: 5px 8px;
+/* Winnux XFCE 4 Panel - Modern Dark Taskbar */
+.xfce4-panel {
+    background-color: rgba(15, 16, 22, 0.92);
+    color: #F4F4F5;
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+    font-family: "Inter", sans-serif;
 }
 
-.nemo-window .primary-toolbar button,
-.nemo-window .path-bar button {
+.xfce4-panel button {
     border-radius: 8px;
-    margin: 0 2px;
+    margin: 4px 2px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: #E4E4E7;
+    transition: background-color 150ms ease, border-color 150ms ease;
 }
 
-.nemo-window placessidebar row {
+.xfce4-panel button:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.xfce4-panel button:checked,
+.xfce4-panel button:active {
+    background-color: rgba(59, 130, 246, 0.18);
+    border-color: rgba(96, 165, 250, 0.28);
+    color: #FFFFFF;
+}
+
+/* Tasklist window buttons */
+.xfce4-panel .tasklist button {
+    margin: 4px 3px;
+    padding: 0 10px;
     border-radius: 8px;
-    margin: 2px 5px;
-    padding: 4px 6px;
+    border-bottom: 2px solid transparent;
+    color: #E4E4E7;
+}
+
+.xfce4-panel .tasklist button label {
+    color: #E4E4E7;
+}
+
+.xfce4-panel .tasklist button:checked {
+    background-color: rgba(255, 255, 255, 0.10);
+    border-color: transparent;
+    border-bottom: 2px solid #60A5FA;
+    color: #FFFFFF;
+}
+
+.xfce4-panel .tasklist button:checked label {
+    color: #FFFFFF;
+}
+
+/* Start (Whisker Menu) button */
+.xfce4-panel #whiskermenu-button {
+    margin: 4px 4px 4px 6px;
+    padding: 0 10px;
+    border-radius: 8px;
+}
+
+.xfce4-panel #whiskermenu-button:hover,
+.xfce4-panel #whiskermenu-button:checked {
+    background-color: rgba(59, 130, 246, 0.20);
+}
+
+/* Clock & right-side tray spacing */
+.xfce4-panel #clock-button {
+    padding: 0 10px;
+    margin: 4px 2px;
+}
+
+.xfce4-panel #systray-5 {
+    padding: 0 4px;
+}
+
+.xfce4-panel #genmon-4 {
+    padding: 0 6px;
+}
+
+/* Whisker Menu popup window */
+window#whiskermenu-window {
+    background-color: rgba(18, 19, 26, 0.96);
+    color: #F4F4F5;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+}
+
+window#whiskermenu-window entry {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+
+window#whiskermenu-window entry:focus {
+    border-color: #60A5FA;
 }
