@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# LumaDE - Indicador silencioso de actualizaciones en la barra superior (Polybar)
+# Solo se muestra cuando hay actualizaciones del sistema o de LumaDE disponibles.
+
+CACHE_DIR="${HOME}/.cache/lumade"
+STATE_DIR="${HOME}/.config/lumade"
+mkdir -p "$CACHE_DIR" "$STATE_DIR" 2>/dev/null || true
+
+SYS_COUNT=0
+LUMA_UPDATE=0
+
+# 1. Comprobar actualizaciones del sistema (multi-distro, sin requerir root)
+if command -v apt-get >/dev/null 2>&1; then
+    SYS_COUNT=$(apt-get -s upgrade 2>/dev/null | grep -c '^Inst ' || echo 0)
+elif command -v checkupdates >/dev/null 2>&1; then
+    SYS_COUNT=$(checkupdates 2>/dev/null | wc -l || echo 0)
+elif command -v dnf >/dev/null 2>&1; then
+    SYS_COUNT=$(dnf check-update -q 2>/dev/null | grep -cE '^[a-zA-Z0-9._-]+\s+' || echo 0)
+elif command -v zypper >/dev/null 2>&1; then
+    SYS_COUNT=$(zypper -q lu 2>/dev/null | grep -c '^v ' || echo 0)
+fi
+SYS_COUNT="${SYS_COUNT//[^0-9]/}"
+[ -z "$SYS_COUNT" ] && SYS_COUNT=0
+
+# 2. Comprobar actualizaciones de LumaDE en GitHub (timeout corto para no bloquear)
+LOCAL_SHA_FILE="${STATE_DIR}/lumade_commit"
+SRC_REPO=""
+for d in "${HOME}/.local/share/lumade-src" "${HOME}/LumaDE" "${HOME}/Documentos/Win/Modificar para pc/Subir Github"; do
+    if [ -d "$d/.git" ]; then
+        SRC_REPO="$d"
+        break
+    fi
+done
+
+LOCAL_SHA=""
+if [ -n "$SRC_REPO" ]; then
+    LOCAL_SHA=$(git -C "$SRC_REPO" rev-parse HEAD 2>/dev/null || true)
+elif [ -f "$LOCAL_SHA_FILE" ]; then
+    LOCAL_SHA=$(cat "$LOCAL_SHA_FILE" 2>/dev/null || true)
+fi
+
+if command -v curl >/dev/null 2>&1; then
+    REMOTE_SHA=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Vessel/commits/main" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))" 2>/dev/null || true)
+    if [ -n "$REMOTE_SHA" ] && [ -n "$LOCAL_SHA" ] && [ "$REMOTE_SHA" != "$LOCAL_SHA" ]; then
+        LUMA_UPDATE=1
+    elif [ -n "$REMOTE_SHA" ] && [ -z "$LOCAL_SHA" ]; then
+        echo "$REMOTE_SHA" > "$LOCAL_SHA_FILE" 2>/dev/null || true
+    fi
+fi
+
+TOTAL=$((SYS_COUNT + LUMA_UPDATE))
+printf "%s|%s\n" "$SYS_COUNT" "$LUMA_UPDATE" > "${CACHE_DIR}/updates.state" 2>/dev/null || true
+
+if [ "$TOTAL" -gt 0 ]; then
+    if [ "$SYS_COUNT" -gt 0 ] && [ "$LUMA_UPDATE" -eq 1 ]; then
+        echo "%{F#34D399} ${SYS_COUNT}+%{F-}"
+    elif [ "$SYS_COUNT" -gt 0 ]; then
+        echo "%{F#34D399} ${SYS_COUNT}%{F-}"
+    else
+        echo "%{F#34D399} LumaDE%{F-}"
+    fi
+
+    NOTIF_FLAG="/tmp/.lumade_upd_notified_${TOTAL}"
+    if [ ! -f "$NOTIF_FLAG" ] && command -v notify-send >/dev/null 2>&1; then
+        rm -f /tmp/.lumade_upd_notified_* 2>/dev/null || true
+        touch "$NOTIF_FLAG" 2>/dev/null || true
+        notify-send -a "LumaDE" "Actualizaciones disponibles" "Haz clic en el icono  de la barra superior para actualizar (${SYS_COUNT} sistema, ${LUMA_UPDATE} LumaDE)." >/dev/null 2>&1 || true
+    fi
+else
+    rm -f /tmp/.lumade_upd_notified_* 2>/dev/null || true
+    echo ""
+fi

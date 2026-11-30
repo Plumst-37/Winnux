@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# LumaDE - Gestor gráfico de actualizaciones (Sistema multi-distro + LumaDE GitHub)
+
+CACHE_STATE="${HOME}/.cache/lumade/updates.state"
+SYS_COUNT=0
+LUMA_UPDATE=0
+if [ -f "$CACHE_STATE" ]; then
+    IFS="|" read -r SYS_COUNT LUMA_UPDATE < "$CACHE_STATE" || true
+fi
+SYS_COUNT="${SYS_COUNT:-0}"
+LUMA_UPDATE="${LUMA_UPDATE:-0}"
+
+if [ "${1:-}" = "--run" ]; then
+    echo "=================================================================="
+    echo "  LumaDE — Actualización del Sistema y Entorno"
+    echo "=================================================================="
+    echo ""
+    if [ "$SYS_COUNT" -gt 0 ]; then
+        echo "[1/2] Actualizando paquetes del sistema..."
+        if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get upgrade -y
+        elif command -v pacman >/dev/null 2>&1; then
+            sudo pacman -Syu --noconfirm
+        elif command -v dnf >/dev/null 2>&1; then
+            sudo dnf upgrade -y
+        elif command -v zypper >/dev/null 2>&1; then
+            sudo zypper --non-interactive update
+        fi
+        echo ""
+    fi
+
+    if [ "$LUMA_UPDATE" -eq 1 ]; then
+        echo "[2/2] Actualizando LumaDE desde GitHub..."
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/Plumst-37/Vessel/main/install.sh | bash
+        fi
+    fi
+
+    luma-updates-status >/dev/null 2>&1 || true
+    command -v polybar-msg >/dev/null 2>&1 && polybar-msg cmd restart >/dev/null 2>&1 || true
+    command -v notify-send >/dev/null 2>&1 && notify-send -a "LumaDE" "Actualización completada" "Tu sistema y entorno están al día." >/dev/null 2>&1 || true
+    echo ""
+    echo "[✓] Actualización finalizada."
+    read -r -p "Presiona ENTER para cerrar..." _ 2>/dev/null || true
+    exit 0
+fi
+
+# Diálogo de confirmación minimalista GTK3
+CHOICE=$(python3 - "$SYS_COUNT" "$LUMA_UPDATE" <<'PY'
+import sys
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk
+
+sys_c = int(sys.argv[1] or 0)
+luma_u = int(sys.argv[2] or 0)
+
+win = Gtk.Window(title="Actualizaciones de LumaDE")
+win.set_default_size(390, 170)
+win.set_resizable(False)
+win.set_position(Gtk.WindowPosition.CENTER)
+win.set_keep_above(True)
+
+css = b"""
+window { background-color: #18181b; color: #f4f4f5; }
+label.title { font-size: 15px; font-weight: 700; color: #fafafa; }
+label.sub { font-size: 12px; color: #a1a1aa; }
+button.primary { background: #34d399; color: #09090b; font-weight: 700; border-radius: 8px; padding: 8px 16px; border: none; }
+button.secondary { background: #27272a; color: #e4e4e7; border-radius: 8px; padding: 8px 16px; border: none; }
+"""
+prov = Gtk.CssProvider()
+prov.load_from_data(css)
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+box.set_margin_top(20)
+box.set_margin_bottom(18)
+box.set_margin_start(22)
+box.set_margin_end(22)
+
+parts = []
+if sys_c > 0:
+    parts.append(f"{sys_c} paquete(s) del sistema")
+if luma_u > 0:
+    parts.append("nueva versión de LumaDE")
+desc = "Disponible: " + " y ".join(parts) + "." if parts else "Tu sistema está al día. ¿Deseas buscar actualizaciones ahora?"
+
+lbl_t = Gtk.Label(label="Actualizaciones disponibles" if parts else "Buscar actualizaciones", xalign=0)
+lbl_t.get_style_context().add_class("title")
+lbl_s = Gtk.Label(label=desc, xalign=0, wrap=True)
+lbl_s.get_style_context().add_class("sub")
+
+btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+btn_row.set_halign(Gtk.Align.END)
+btn_row.set_margin_top(10)
+
+res = {"go": False}
+btn_later = Gtk.Button(label="Más tarde")
+btn_later.get_style_context().add_class("secondary")
+btn_later.connect("clicked", lambda *_: win.destroy())
+
+btn_now = Gtk.Button(label="Actualizar ahora" if parts else "Buscar ahora")
+btn_now.get_style_context().add_class("primary")
+def on_go(*_):
+    res["go"] = True
+    win.destroy()
+btn_now.connect("clicked", on_go)
+
+btn_row.pack_start(btn_later, False, False, 0)
+btn_row.pack_start(btn_now, False, False, 0)
+
+box.pack_start(lbl_t, False, False, 0)
+box.pack_start(lbl_s, False, False, 0)
+box.pack_start(btn_row, False, False, 0)
+win.add(box)
+win.connect("destroy", Gtk.main_quit)
+win.show_all()
+Gtk.main()
+print("GO" if res["go"] else "CANCEL")
+PY
+)
+
+if [ "$CHOICE" = "GO" ]; then
+    SELF="$(realpath "$0" 2>/dev/null || echo "$0")"
+    if command -v xfce4-terminal >/dev/null 2>&1; then
+        exec xfce4-terminal --title="Actualización — LumaDE" -x "$SELF" --run
+    elif command -v konsole >/dev/null 2>&1; then
+        exec konsole -e "$SELF" --run
+    elif command -v gnome-terminal >/dev/null 2>&1; then
+        exec gnome-terminal -- "$SELF" --run
+    else
+        "$SELF" --run
+    fi
+fi
