@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # LumaDE - Lanzador gráfico de doble clic para ejecutables de Windows (.exe/.msi/.bat/.lnk)
-# 100% gráfico (sin ventana de terminal): splash animado, detección de subprocesos y recuperación ante errores.
+# 100% gráfico (sin ventana de terminal), calibración multi-PC/multi-CPU/multi-GPU para máximo FPS.
 
 TARGET="${1:-}"
 RECONFIGURE=0
@@ -48,10 +48,10 @@ for cand in "${HOME}/.local/bin/vessel" "${HOME}/Vessel/vessel.sh" "${HOME}/Docu
     fi
 done
 
-get_saved_winver() {
+get_saved_app_meta() {
     local db="${HOME}/.local/share/lumade/winapps.db"
-    [ -f "$db" ] || { echo "win10"; return; }
-    python3 - "$db" "$TARGET" <<'PY' 2>/dev/null || echo "win10"
+    [ -f "$db" ] || { echo "win10|programa"; return; }
+    python3 - "$db" "$TARGET" <<'PY' 2>/dev/null || echo "win10|programa"
 import os, sys
 db_path, target = sys.argv[1], os.path.realpath(sys.argv[2])
 base = os.path.basename(target).lower()
@@ -61,10 +61,93 @@ with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
         if len(parts) >= 4:
             p = parts[1].strip()
             if p == target or os.path.basename(p).lower() == base:
-                print(parts[3].strip() or "win10")
+                wv = parts[3].strip() or "win10"
+                cat = parts[5].strip() if len(parts) >= 6 and parts[5].strip() else "programa"
+                print(f"{wv}|{cat}")
                 sys.exit(0)
-print("win10")
+print("win10|programa")
 PY
+}
+
+apply_universal_perf_env() {
+    local category="$1"
+    local nprocs
+    nprocs=$(nproc 2>/dev/null || echo 4)
+
+    # Hilos de compilación de shaders ajustados al procesador del equipo
+    local compiler_threads=2
+    if [ "$nprocs" -gt 8 ]; then
+        compiler_threads=$((nprocs / 2))
+        [ "$compiler_threads" -gt 8 ] && compiler_threads=8
+    elif [ "$nprocs" -gt 4 ]; then
+        compiler_threads=3
+    elif [ "$nprocs" -gt 2 ]; then
+        compiler_threads=$((nprocs - 1))
+    else
+        compiler_threads=1
+    fi
+
+    export WINEDEBUG="-all"
+    export WINE_LARGE_ADDRESS_AWARE=1
+    export STAGING_SHARED_MEMORY=1
+    export STAGING_WRITECOPY=1
+    export WINE_RT_PRIO=1
+    export WINE_HEAP_DELAY_FREE=0
+    export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+
+    # Sincronización Fsync (kernel >= 5.16) o Esync (si ulimit lo permite)
+    local kver k_maj k_min
+    kver="$(uname -r 2>/dev/null | grep -oE '^[0-9]+\.[0-9]+' || echo "0.0")"
+    k_maj="${kver%%.*}"
+    k_min="${kver#*.}"
+    if [ "${k_maj:-0}" -gt 5 ] || { [ "${k_maj:-0}" -eq 5 ] && [ "${k_min:-0}" -ge 16 ]; }; then
+        export WINEFSYNC=1
+        export WINEESYNC=1
+    else
+        local nofile
+        nofile="$(ulimit -Hn 2>/dev/null || echo 4096)"
+        [ "$nofile" = "unlimited" ] || [ "${nofile:-0}" -ge 524288 ] && export WINEESYNC=1
+    fi
+
+    # Cachés de shaders en disco
+    mkdir -p "${HOME}/.cache/lumade/dxvk" "${HOME}/.cache/lumade/mesa" "${HOME}/.cache/lumade/nvidia" 2>/dev/null || true
+    export DXVK_STATE_CACHE=1
+    export DXVK_STATE_CACHE_PATH="${HOME}/.cache/lumade/dxvk"
+    export DXVK_NUM_COMPILER_THREADS="$compiler_threads"
+    export MESA_SHADER_CACHE_MAX_SIZE="4096M"
+    export MESA_GLCACHE_DIR="${HOME}/.cache/lumade/mesa"
+    export MESA_DISK_CACHE_SINGLE_FILE=1
+    export __GL_SHADER_DISK_CACHE=1
+    export __GL_SHADER_DISK_CACHE_PATH="${HOME}/.cache/lumade/nvidia"
+    export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
+    export vblank_mode=0
+
+    # Auto-detección de GPU dedicada multi-PC (NVIDIA / AMD / Intel)
+    if [ -d "/proc/driver/nvidia" ] || (command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qi "nvidia"); then
+        export __NV_PRIME_RENDER_OFFLOAD=1
+        export __VK_LAYER_NV_optimus=NVIDIA_only
+        export DXVK_FILTER_DEVICE_NAME="NVIDIA"
+        export MESA_VK_DEVICE_SELECT="10de:*"
+        export DXVK_ENABLE_NVAPI=1
+        export PROTON_ENABLE_NVAPI=1
+        export __GL_THREADED_OPTIMIZATIONS=1
+        export __GL_SYNC_TO_VBLANK=0
+        export __GL_MaxFramesAllowed=1
+        export __GL_YIELD="NOTHING"
+    elif command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qiE "VGA.*AMD|VGA.*Radeon|Display.*AMD"; then
+        export DRI_PRIME=1
+        export AMD_VULKAN_ICD=RADV
+        export RADV_PERFTEST="gpl"
+        export DXVK_FILTER_DEVICE_NAME="AMD"
+    else
+        export ANV_ENABLE_PIPELINE_CACHE=1
+    fi
+
+    if [ "$category" = "juego" ]; then
+        export WINEDLLOVERRIDES="winemenubuilder.exe=d;dxgi=n,b;d3d11=n,b;d3d10core=n,b;d3d9=n,b;d3d8=n,b;${WINEDLLOVERRIDES:-}"
+    else
+        export WINEDLLOVERRIDES="winemenubuilder.exe=d;dxgi=b;d3d11=b;d3d10core=b;d3d9=b;d3d8=b;ddraw=b;${WINEDLLOVERRIDES:-}"
+    fi
 }
 
 wait_session_children() {
@@ -118,20 +201,28 @@ while true; do
         "$VESSEL_BIN" run "$TARGET" >>"$LOG_FILE" 2>&1
         RC=$?
     else
-        # Fallback multi-distro directo con Wine si Vessel no está instalado
         export WINEPREFIX="${WINEPREFIX:-${HOME}/.local/share/lumade/wineprefix}"
         mkdir -p "$WINEPREFIX" 2>/dev/null || true
-        export WINEDEBUG="-all"
-        export WINE_LARGE_ADDRESS_AWARE=1
-        export WINEDLLOVERRIDES="winemenubuilder.exe=d;${WINEDLLOVERRIDES:-}"
-        SAVED_WINVER="$(get_saved_winver)"
+
+        META="$(get_saved_app_meta)"
+        SAVED_WINVER="${META%%|*}"
+        SAVED_CAT="${META#*|}"
+        apply_universal_perf_env "$SAVED_CAT"
         wine reg add "HKEY_CURRENT_USER\\Software\\Wine" /v Version /t REG_SZ /d "$SAVED_WINVER" /f >/dev/null 2>&1 || true
 
+        RUN_WRAPPER=()
+        if [ "$SAVED_CAT" = "juego" ] && command -v gamemoderun >/dev/null 2>&1; then
+            RUN_WRAPPER+=("gamemoderun")
+        fi
+        if command -v ionice >/dev/null 2>&1 && ionice -c 2 -n 0 true >/dev/null 2>&1; then
+            RUN_WRAPPER+=("ionice" "-c" "2" "-n" "0")
+        fi
+
         case "${TARGET##*.}" in
-            msi|MSI) wine msiexec /i "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            bat|BAT|cmd|CMD) wine cmd /c "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            lnk|LNK) wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            *) wine "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            msi|MSI) "${RUN_WRAPPER[@]}" wine msiexec /i "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            bat|BAT|cmd|CMD) "${RUN_WRAPPER[@]}" wine cmd /c "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            lnk|LNK) "${RUN_WRAPPER[@]}" wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            *) "${RUN_WRAPPER[@]}" wine "$TARGET" >>"$LOG_FILE" 2>&1 ;;
         esac
         RC=$?
         wait_session_children "$VESSEL_SESSION_ID"
