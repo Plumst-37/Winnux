@@ -1,0 +1,5 @@
+Command=sh -c 'PATH="$HOME/.local/bin:$PATH" exec winnux-updates-status --plain'
+UseLabel=0
+Text=(genmon)
+UpdatePeriod=900000
+Font=Inter 10

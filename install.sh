@@ -188,7 +188,7 @@ echo "[2/5] Preparando fondos de pantalla..."
 python3 "${SCRIPT_DIR}/wallpapers/generate_wallpapers.py"
 
 echo "[3/5] Configurando escritorio XFCE 4 optimizado y Thunar..."
-mkdir -p "${CONFIG_DEST}" "${BIN_DEST}" "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" "${HOME}/.config/Thunar" "${HOME}/.config/gtk-3.0"
+mkdir -p "${CONFIG_DEST}" "${BIN_DEST}" "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" "${HOME}/.config/xfce4/panel" "${HOME}/.config/Thunar" "${HOME}/.config/gtk-3.0"
 cp -rf "${SCRIPT_DIR}/wallpapers" "${CONFIG_DEST}/"
 
 # Respaldar configuración XFCE previa si existía
@@ -196,6 +196,7 @@ if [ -d "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" ] && [ ! -f "${HOME}/
     cp -a "${HOME}/.config/xfce4" "${HOME}/.config/xfce4-backup-$(date +%F_%H%M%S)" 2>/dev/null || true
 fi
 cp -f "${SCRIPT_DIR}/config/xfce4/xfconf/xfce-perchannel-xml/"*.xml "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/"
+[ -d "${SCRIPT_DIR}/config/xfce4/panel" ] && cp -f "${SCRIPT_DIR}/config/xfce4/panel/"*.rc "${HOME}/.config/xfce4/panel/" 2>/dev/null || true
 touch "${HOME}/.config/xfce4/.winnux_configured"
 
 [ -f "${SCRIPT_DIR}/config/Thunar/uca.xml" ] && cp -f "${SCRIPT_DIR}/config/Thunar/uca.xml" "${HOME}/.config/Thunar/uca.xml"
