@@ -4,6 +4,38 @@ set -e
 REPO_URL="https://github.com/Plumst-37/Winnux.git"
 TAR_URL="https://github.com/Plumst-37/Winnux/archive/refs/heads/main.tar.gz"
 
+detect_distro() (
+    if [ -r /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        echo "${ID:-unknown} ${ID_LIKE:-}"
+    else
+        echo "unknown"
+    fi
+)
+
+detect_package_manager() {
+    local family
+    local -a families
+    read -r -a families <<< "$1"
+    # Prefer the distribution ID, then each family listed in ID_LIKE.
+    for family in "${families[@]}"; do
+        case "$family" in
+            debian|ubuntu|linuxmint|pop|zorin) echo apt-get; return ;;
+            arch|archlinux|manjaro|endeavouros|cachyos) echo pacman; return ;;
+            fedora|nobara|rhel|ultramarine) echo dnf; return ;;
+            opensuse*|suse) echo zypper; return ;;
+        esac
+    done
+    local manager
+    for manager in apt-get pacman dnf zypper; do
+        if command -v "$manager" >/dev/null 2>&1; then
+            echo "$manager"
+            return
+        fi
+    done
+}
+
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 else
@@ -19,13 +51,17 @@ if [ -z "$SCRIPT_DIR" ] || [ ! -d "${SCRIPT_DIR}/config" ] || [ ! -d "${SCRIPT_D
     echo "[+] Descargando Winnux en ${SRC_DIR}..."
 
     if ! command -v git >/dev/null 2>&1 && ! command -v curl >/dev/null 2>&1; then
-        if command -v apt-get >/dev/null 2>&1; then
+        bootstrap_manager="$(detect_package_manager "$(detect_distro)")"
+        if [ "$bootstrap_manager" = apt-get ]; then
             sudo apt-get update -qq && sudo apt-get install -y git curl
-        elif command -v pacman >/dev/null 2>&1; then
-            sudo pacman -Sy --noconfirm --needed git curl
-        elif command -v dnf >/dev/null 2>&1; then
+        elif [ "$bootstrap_manager" = pacman ]; then
+            if ! sudo pacman -S --noconfirm --needed git curl; then
+                echo "[!] No se pudo instalar Git o curl. Si el catálogo está desactualizado, actualiza Arch con sudo pacman -Syu y vuelve a ejecutar el instalador."
+                exit 1
+            fi
+        elif [ "$bootstrap_manager" = dnf ]; then
             sudo dnf install -y git curl
-        elif command -v zypper >/dev/null 2>&1; then
+        elif [ "$bootstrap_manager" = zypper ]; then
             sudo zypper --non-interactive install git curl
         fi
     fi
@@ -56,33 +92,24 @@ echo -e "\033[1;35m╔═══════════════════�
 echo -e "\033[1;35m║\033[0m    \033[1;37m✨ Instalador Multi-Distro de Winnux (XFCE 4) ✨\033[0m     \033[1;35m║\033[0m"
 echo -e "\033[1;35m╚══════════════════════════════════════════════════════════╝\033[0m"
 
-detect_distro() {
-    if [ -r /etc/os-release ]; then
-        # shellcheck disable=SC1091
-        . /etc/os-release
-        echo "${ID:-unknown} ${ID_LIKE:-}"
-    else
-        echo "unknown"
-    fi
-}
-
 install_winnux_packages() {
-    local distro_info
+    local distro_info manager
     distro_info="$(detect_distro)"
+    manager="$(detect_package_manager "$distro_info")"
 
-    if echo "$distro_info" | grep -qiE 'debian|ubuntu|mint|pop' || command -v apt-get >/dev/null 2>&1; then
+    if [ "$manager" = apt-get ]; then
         echo "[1/5] Detectado sistema Debian/Ubuntu (${distro_info%% *}) via apt-get..."
         local core_pkgs=(
             xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop4
             xfce4-whiskermenu-plugin xfce4-genmon-plugin xfce4-pulseaudio-plugin
             xfce4-notifyd xfce4-screenshooter xfce4-taskmanager xfce4-terminal
-            thunar thunar-archive-plugin mousepad ristretto galculator
+            thunar thunar-archive-plugin nautilus mousepad ristretto galculator
             papirus-icon-theme network-manager-gnome pavucontrol blueman
             python3-gi python3-cairo gir1.2-gtk-3.0 python3-tk wmctrl x11-xserver-utils xinput
         )
         local opt_pkgs=(
             fonts-inter fonts-dejavu fonts-font-awesome icoutils gamemode switcheroo-control
-            wine winetricks dxvk libfaudio0 vulkan-tools mesa-vulkan-drivers
+            wine winetricks dxvk libfaudio0 vulkan-tools mesa-vulkan-drivers libgl1-mesa-dri mangohud
         )
         local architecture
         architecture="$(dpkg --print-architecture)"
@@ -94,12 +121,23 @@ install_winnux_packages() {
                     sudo dpkg --add-architecture i386 || echo "[!] No se pudo habilitar i386."
                 fi
                 if dpkg --print-foreign-architectures | grep -qx i386; then
-                    opt_pkgs+=(wine32:i386 libvulkan1:i386 mesa-vulkan-drivers:i386)
+                    opt_pkgs+=(wine32:i386 libvulkan1:i386 mesa-vulkan-drivers:i386 libgl1-mesa-dri:i386 mangohud:i386)
                 fi
                 ;;
             i386) opt_pkgs+=(wine32) ;;
         esac
         sudo apt-get update -qq || true
+        if apt-cache show dxvk >/dev/null 2>&1; then
+            case "$architecture" in
+                amd64)
+                    opt_pkgs+=(dxvk-wine64)
+                    if dpkg --print-foreign-architectures | grep -qx i386; then
+                        opt_pkgs+=(dxvk-wine32:i386)
+                    fi
+                    ;;
+                i386) opt_pkgs+=(dxvk-wine32) ;;
+            esac
+        fi
         local missing=()
         for pkg in "${core_pkgs[@]}"; do
             dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
@@ -109,34 +147,58 @@ install_winnux_packages() {
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
         fi
         for pkg in "${opt_pkgs[@]}"; do
-            if ! dpkg -s "$pkg" >/dev/null 2>&1 && ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" >/dev/null 2>&1; then
+            if [ "$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null)" != installed ] &&
+               ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" >/dev/null 2>&1; then
                 case "$pkg" in
-                    wine|wine64|wine32*|libvulkan1:i386|mesa-vulkan-drivers:i386)
+                    wine|wine64|wine32*|dxvk-wine*|libvulkan1:i386|mesa-vulkan-drivers*|libgl1-mesa-dri*)
                         echo "[!] No se pudo instalar $pkg. La compatibilidad de Windows puede quedar limitada."
                         ;;
                 esac
             fi
         done
 
-    elif echo "$distro_info" | grep -qiE 'arch|manjaro|endeavouros' || command -v pacman >/dev/null 2>&1; then
+    elif [ "$manager" = pacman ]; then
         echo "[1/5] Detectado sistema Arch Linux (${distro_info%% *}) via pacman..."
         local core_pkgs=(
             xfce4 xfce4-whiskermenu-plugin xfce4-genmon-plugin xfce4-pulseaudio-plugin
             xfce4-notifyd xfce4-screenshooter xfce4-taskmanager xfce4-terminal
-            thunar thunar-archive-plugin mousepad ristretto galculator
+            thunar thunar-archive-plugin nautilus mousepad ristretto galculator
             papirus-icon-theme network-manager-applet pavucontrol blueman
             python-gobject python-cairo gtk3 tk wmctrl xorg-xsetroot xorg-xset xorg-xinput
         )
         local opt_pkgs=(
-            inter-font ttf-dejavu ttf-font-awesome icoutils gamemode switcheroo-control lib32-gamemode
-            wine winetricks faudio lib32-faudio vulkan-icd-loader lib32-vulkan-icd-loader
+            inter-font ttf-dejavu ttf-font-awesome icoutils gamemode switcheroo-control
+            wine winetricks vulkan-icd-loader vulkan-tools
         )
-        sudo pacman -Sy --noconfirm --needed "${core_pkgs[@]}"
+        # Refreshing the package catalog without a full system upgrade is unsupported on Arch.
+        if ! sudo pacman -S --noconfirm --needed "${core_pkgs[@]}"; then
+            echo "[!] No se pudieron instalar las dependencias base. Si el catálogo está desactualizado, actualiza Arch con sudo pacman -Syu y vuelve a ejecutar el instalador."
+            return 1
+        fi
+        if [ "$(uname -m)" = x86_64 ]; then
+            if pacman-conf --repo-list | grep -qx multilib; then
+                opt_pkgs+=(lib32-gamemode lib32-vulkan-icd-loader)
+                local driver
+                for driver in mesa vulkan-intel vulkan-radeon vulkan-nouveau nvidia-utils; do
+                    if pacman -Qq "$driver" >/dev/null 2>&1; then
+                        opt_pkgs+=("lib32-$driver")
+                    fi
+                done
+            else
+                echo "[!] Multilib no está habilitado. Las bibliotecas gráficas de 32 bits pueden faltar."
+            fi
+        fi
         for pkg in "${opt_pkgs[@]}"; do
-            sudo pacman -S --noconfirm --needed "$pkg" >/dev/null 2>&1 || true
+            if ! sudo pacman -S --noconfirm --needed "$pkg" >/dev/null 2>&1; then
+                case "$pkg" in
+                    wine|*vulkan*|lib32-mesa|lib32-nvidia-utils)
+                        echo "[!] No se pudo instalar $pkg. La compatibilidad de Windows puede quedar limitada."
+                        ;;
+                esac
+            fi
         done
 
-    elif echo "$distro_info" | grep -qiE 'fedora|nobara|rhel' || command -v dnf >/dev/null 2>&1; then
+    elif [ "$manager" = dnf ]; then
         echo "[1/5] Detectado sistema Fedora (${distro_info%% *}) via dnf..."
         local core_pkgs=(
             xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop thunar
@@ -147,14 +209,23 @@ install_winnux_packages() {
         )
         local opt_pkgs=(
             rsms-inter-fonts dejavu-sans-fonts fontawesome-fonts icoutils gamemode switcheroo-control
-            wine winetricks vulkan-loader vulkan-tools
+            wine winetricks vulkan-loader vulkan-tools mesa-dri-drivers mesa-vulkan-drivers
         )
+        if [ "$(uname -m)" = x86_64 ]; then
+            opt_pkgs+=(vulkan-loader.i686 mesa-dri-drivers.i686 mesa-vulkan-drivers.i686)
+        fi
         sudo dnf install -y "${core_pkgs[@]}"
         for pkg in "${opt_pkgs[@]}"; do
-            sudo dnf install -y "$pkg" >/dev/null 2>&1 || true
+            if ! sudo dnf install -y "$pkg" >/dev/null 2>&1; then
+                case "$pkg" in
+                    wine|vulkan-loader*|mesa-dri-drivers*|mesa-vulkan-drivers*)
+                        echo "[!] No se pudo instalar $pkg. La compatibilidad de Windows puede quedar limitada."
+                        ;;
+                esac
+            fi
         done
 
-    elif command -v zypper >/dev/null 2>&1; then
+    elif [ "$manager" = zypper ]; then
         echo "[1/5] Detectado sistema openSUSE (${distro_info%% *}) via zypper..."
         local core_pkgs=(
             patterns-xfce-xfce xfce4-whiskermenu-plugin xfce4-genmon-plugin
@@ -166,9 +237,24 @@ install_winnux_packages() {
         local opt_pkgs=(
             inter-fonts dejavu-fonts fontawesome-fonts icoutils gamemode switcheroo-control wine winetricks vulkan-tools
         )
+        if [ "$(uname -m)" = x86_64 ]; then
+            opt_pkgs+=(libvulkan1-32bit)
+            local driver
+            for driver in Mesa-dri Mesa-dri-nouveau libvulkan_intel libvulkan_radeon libvulkan_nouveau; do
+                if rpm -q "$driver" >/dev/null 2>&1; then
+                    opt_pkgs+=("$driver-32bit")
+                fi
+            done
+        fi
         sudo zypper --non-interactive install --no-recommends "${core_pkgs[@]}" || true
         for pkg in "${opt_pkgs[@]}"; do
-            sudo zypper --non-interactive install --no-recommends "$pkg" >/dev/null 2>&1 || true
+            if ! sudo zypper --non-interactive install --no-recommends "$pkg" >/dev/null 2>&1; then
+                case "$pkg" in
+                    wine|*-32bit)
+                        echo "[!] No se pudo instalar $pkg. La compatibilidad de Windows puede quedar limitada."
+                        ;;
+                esac
+            fi
         done
     else
         echo "[!] Gestor de paquetes no reconocido; asegúrate de tener xfce4, thunar, wine y python3-gi."
@@ -200,6 +286,10 @@ cp -f "${SCRIPT_DIR}/config/xfce4/xfconf/xfce-perchannel-xml/"*.xml "${HOME}/.co
 touch "${HOME}/.config/xfce4/.winnux_configured"
 
 [ -f "${SCRIPT_DIR}/config/Thunar/uca.xml" ] && cp -f "${SCRIPT_DIR}/config/Thunar/uca.xml" "${HOME}/.config/Thunar/uca.xml"
+if command -v nautilus >/dev/null 2>&1; then
+    xdg-mime default org.gnome.Nautilus.desktop inode/directory 2>/dev/null || true
+    echo "FileManager=nautilus" > "${HOME}/.config/xfce4/helpers.rc"
+fi
 
 if [ ! -f "${CONFIG_DEST}/state.conf" ]; then
     cat > "${CONFIG_DEST}/state.conf" <<EOF
@@ -241,17 +331,17 @@ cat > "${APP_DIR}/winnux-winnux-exe.desktop" <<EOF
 [Desktop Entry]
 Name=Ejecutar con Winnux (Windows)
 Comment=Abre programas y juegos de Windows (.exe, .msi) con Winnux
-Exec=${BIN_DEST}/winnux-win-run %f
+Exec=winnux-win-run -- %f
 Icon=wine
 Terminal=false
 Type=Application
 MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/x-ms-shortcut;application/x-bat;application/x-msdos-program;
 NoDisplay=false
-OnlyShowIn=Winnux;XFCE;
+OnlyShowIn=XFCE;
 EOF
 
-mkdir -p "${HOME}/.config"
-cat > "${HOME}/.config/Winnux-mimeapps.list" <<EOF
+mkdir -p "${XDG_CONFIG_HOME:-${HOME}/.config}"
+cat > "${XDG_CONFIG_HOME:-${HOME}/.config}/winnux-mimeapps.list" <<EOF
 [Default Applications]
 application/x-ms-dos-executable=winnux-winnux-exe.desktop;
 application/x-msdownload=winnux-winnux-exe.desktop;
@@ -265,14 +355,27 @@ EOF
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "${APP_DIR}" 2>/dev/null || true
 
 echo "[4/5] Instalando comandos y sesión Winnux (XFCE 4)..."
-find "${SCRIPT_DIR}/bin" -maxdepth 1 -type f -exec cp -f {} "${BIN_DEST}/" \;
-chmod +x "${BIN_DEST}/winnux-"*
+
+publish_executable() {
+    local source="$1" destination="$2" staging
+    shift 2
+    staging=$("$@" mktemp "$(dirname "$destination")/.winnux-new.XXXXXXXX") || return 1
+    if ! "$@" install -m 755 -- "$source" "$staging" ||
+       ! "$@" mv -fT -- "$staging" "$destination"; then
+        "$@" rm -f -- "$staging"
+        return 1
+    fi
+}
 
 sudo mkdir -p /usr/local/bin /usr/share/xsessions
-sudo cp -f "${SCRIPT_DIR}/session/winnux-session" /usr/local/bin/winnux-session
-sudo chmod +x /usr/local/bin/winnux-session
-sudo find "${SCRIPT_DIR}/bin" -maxdepth 1 -type f -exec cp -f {} /usr/local/bin/ \;
-sudo chmod +x /usr/local/bin/winnux-*
+for command_file in "${SCRIPT_DIR}/bin"/winnux-*; do
+    [ -f "$command_file" ] || continue
+    publish_executable "$command_file" "${BIN_DEST}/${command_file##*/}"
+    publish_executable "$command_file" "/usr/local/bin/${command_file##*/}" sudo
+done
+publish_executable "${SCRIPT_DIR}/tools/winnux-frametimes.py" "${BIN_DEST}/winnux-frametimes"
+publish_executable "${SCRIPT_DIR}/tools/winnux-frametimes.py" /usr/local/bin/winnux-frametimes sudo
+publish_executable "${SCRIPT_DIR}/session/winnux-session" /usr/local/bin/winnux-session sudo
 sudo cp -f "${SCRIPT_DIR}/session/winnux.desktop" /usr/share/xsessions/winnux.desktop
 
 # No modificar SDDM ni GRUB para evitar pantallas negras al reiniciar

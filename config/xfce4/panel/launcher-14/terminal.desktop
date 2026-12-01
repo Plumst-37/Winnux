@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Terminal
+Comment=Abrir terminal de Winnux
+Exec=xfce4-terminal
+Icon=utilities-terminal
+Terminal=false
+Type=Application
+StartupNotify=true

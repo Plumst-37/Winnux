@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Navegador Web
+Comment=Abrir navegador web predeterminado
+Exec=exo-open --launch WebBrowser
+Icon=web-browser
+Terminal=false
+Type=Application
+StartupNotify=true

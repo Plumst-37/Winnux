@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Archivos
+Comment=Explorador de archivos GNOME Files
+Exec=nautilus --new-window
+Icon=org.gnome.Nautilus
+Terminal=false
+Type=Application
+StartupNotify=true
