@@ -67,7 +67,93 @@ def generate_with_numpy(path: str, mode: str, width: int = 1920, height: int = 1
     rng = np.random.default_rng(42)
     img += rng.uniform(-0.65, 0.65, size=img.shape).astype(np.float32)
     arr = np.clip(img, 0, 255).astype(np.uint8)
-    Image.fromarray(arr, mode="RGB").save(path, format="PNG", optimize=True)
+    pil_img = Image.fromarray(arr, mode="RGB").convert("RGBA")
+    pil_img = add_winnux_branding(pil_img, mode, width, height)
+    pil_img.convert("RGB").save(path, format="PNG", optimize=True)
+
+
+def _find_font(candidates: list[str], size: int):
+    from PIL import ImageFont
+
+    for fp in candidates:
+        if os.path.exists(fp):
+            return ImageFont.truetype(fp, size=size)
+    return ImageFont.load_default()
+
+
+def add_winnux_branding(base_img, mode: str, width: int, height: int):
+    from PIL import Image, ImageDraw, ImageFilter
+
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    font_title = _find_font(
+        [
+            "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Light.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ],
+        size=86,
+    )
+    font_sub = _find_font(
+        [
+            "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ],
+        size=18,
+    )
+
+    title_text = "W I N N U X"
+    sub_text = "FAST  •  CLEAN  •  WINDOWS COMPATIBLE"
+
+    if mode == "dark":
+        fg_main = (240, 246, 255, 225)
+        fg_sub = (148, 178, 218, 165)
+        glow_col = (56, 189, 248, 95)
+        accent_col = (56, 189, 248, 180)
+        ring_col = (99, 179, 237, 130)
+    else:
+        fg_main = (20, 32, 58, 220)
+        fg_sub = (65, 92, 135, 170)
+        glow_col = (59, 130, 246, 55)
+        accent_col = (37, 99, 235, 165)
+        ring_col = (37, 99, 235, 115)
+
+    cx, cy = width // 2, int(height * 0.46)
+
+    # Emblema minimalista circular sobre el nombre
+    r = 34
+    ey = cy - 92
+    draw.ellipse((cx - r, ey - r, cx + r, ey + r), outline=ring_col, width=3)
+    pts = [
+        (cx - 17, ey - 9),
+        (cx - 8, ey + 11),
+        (cx, ey - 4),
+        (cx + 8, ey + 11),
+        (cx + 17, ey - 9),
+    ]
+    draw.line(pts, fill=fg_main, width=4, joint="curve")
+    draw.ellipse((cx - 3, ey - 17, cx + 3, ey - 11), fill=accent_col)
+
+    # Resplandor suave detras del titulo
+    glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(glow_layer)
+    bbox = gdraw.textbbox((0, 0), title_text, font=font_title)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    tx, ty = cx - tw // 2, cy - th // 2
+    gdraw.text((tx, ty), title_text, font=font_title, fill=glow_col)
+    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=14))
+    base_img = Image.alpha_composite(base_img, glow_layer)
+
+    # Titulo nitido + linea divisoria + subtitulo
+    draw.text((tx, ty), title_text, font=font_title, fill=fg_main)
+    line_y = ty + bbox[3] + 22
+    draw.rounded_rectangle((cx - 72, line_y, cx + 72, line_y + 2), radius=1, fill=accent_col)
+
+    sbbox = draw.textbbox((0, 0), sub_text, font=font_sub)
+    sw = sbbox[2] - sbbox[0]
+    draw.text((cx - sw // 2, line_y + 18), sub_text, font=font_sub, fill=fg_sub)
+
+    return Image.alpha_composite(base_img, overlay)
 
 
 def write_png_fallback(path: str, width: int, height: int, rgb_bytes: bytearray) -> None:
