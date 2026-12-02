@@ -35,12 +35,19 @@ WALLPAPER="${CONFIG_DIR}/wallpapers/winnux-${THEME}.png"
 if [ -f "$WALLPAPER" ] && command -v xfconf-query >/dev/null 2>&1; then
     (
         sleep 2
-        for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/last-image$'); do
+        for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/(last-image|last-single-image|image-path)$'); do
             cur="$(xfconf-query -c xfce4-desktop -p "$prop" 2>/dev/null || true)"
             if [ -z "$cur" ] || [[ "$cur" == */usr/share/* ]]; then
                 xfconf-query -c xfce4-desktop -p "$prop" -s "$WALLPAPER" 2>/dev/null || true
             fi
         done
+        if command -v xrandr >/dev/null 2>&1; then
+            for mon in $(xrandr --query 2>/dev/null | awk '/ connected/{print $1}'); do
+                xfconf-query -c xfce4-desktop -p "/backdrop/screen0/monitor${mon}/workspace0/last-image" -n -t string -s "$WALLPAPER" 2>/dev/null || true
+                xfconf-query -c xfce4-desktop -p "/backdrop/screen0/monitor${mon}/workspace0/image-style" -n -t int -s 5 2>/dev/null || true
+            done
+        fi
+        command -v xfdesktop >/dev/null 2>&1 && xfdesktop --reload >/dev/null 2>&1 || true
     ) &
 fi
 
