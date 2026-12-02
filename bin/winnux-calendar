@@ -73,9 +73,7 @@ class CalendarWindow(Gtk.ApplicationWindow):
         _, x, y = display.get_default_seat().get_pointer().get_position()
         area = display.get_monitor_at_point(x, y).get_workarea()
         width, height = self.get_size()
-        bar = CONFIG / "polybar" / "config.ini"
-        bottom = bar.is_file() and "bottom = true" in bar.read_text()
-        top = area.y + area.height - height - 10 if bottom else area.y + 10
+        top = area.y + area.height - height - 10
         self.move(area.x + area.width - width - 12, top)
 
     def on_key(self, _window, event):

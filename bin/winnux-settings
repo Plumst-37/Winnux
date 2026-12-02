@@ -15,7 +15,6 @@ from gi.repository import Gdk, GLib, Gtk
 
 CONFIG_DIR = os.path.expanduser("~/.config/winnux")
 STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
-POLYBAR_CONF = os.path.join(CONFIG_DIR, "polybar", "config.ini")
 
 
 def run_cmd(cmd):
@@ -27,6 +26,49 @@ def run_cmd(cmd):
 
 def run_bg(cmd):
     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def inspect_vulkan():
+    tool = shutil.which("vulkaninfo")
+    if not tool:
+        return "Falta vulkaninfo, incluido en el paquete vulkan-tools."
+    try:
+        probe = subprocess.run(
+            [tool, "--summary"], capture_output=True, text=True, errors="replace",
+            env={**os.environ, "LC_ALL": "C"}, timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        return "El controlador Vulkan no respondió en 10 segundos."
+    except OSError as error:
+        return f"No se pudo ejecutar vulkaninfo.\n{error}"
+
+    if probe.returncode:
+        details = [line.strip() for line in probe.stderr.splitlines() if line.strip()]
+        return "\n".join(["Vulkan no pudo enumerar los dispositivos.", *details[-2:]])
+
+    adapters = []
+    for block in re.split(r"^GPU\d+:\s*$", probe.stdout, flags=re.MULTILINE)[1:]:
+        fields = dict(re.findall(r"^\s*(deviceName|deviceType|apiVersion|driverName)\s*=\s*(.+)$", block, re.MULTILINE))
+        if fields.get("deviceName"):
+            adapters.append(fields)
+    if not adapters:
+        return "Vulkan no informó ningún adaptador."
+
+    types = {
+        "PHYSICAL_DEVICE_TYPE_CPU": "Renderizado por software",
+        "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU": "GPU integrada",
+        "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU": "GPU dedicada",
+        "PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU": "GPU virtual",
+    }
+    lines = []
+    for adapter in adapters:
+        details = [types.get(adapter.get("deviceType"), "Tipo sin identificar")]
+        if adapter.get("apiVersion"):
+            details.append(f"Vulkan {adapter['apiVersion']}")
+        if adapter.get("driverName"):
+            details.append(adapter["driverName"])
+        lines.append(f"{adapter['deviceName']} · {' · '.join(details)}")
+    return "\n".join(lines)
 
 
 def read_state():
@@ -576,59 +618,58 @@ class SettingsApp(Gtk.Window):
         bar_combo = Gtk.ComboBoxText()
         bar_combo.append("bottom", "Abajo")
         bar_combo.append("top", "Arriba")
+        bar_conf = os.path.join(CONFIG_DIR, "polybar", "config.ini")
         is_bottom = True
-        if os.path.isfile(POLYBAR_CONF):
-            is_bottom = "bottom = true" in open(POLYBAR_CONF, "r", encoding="utf-8", errors="ignore").read()
+        try:
+            is_bottom = "bottom = true" in open(bar_conf, encoding="utf-8").read()
+        except OSError:
+            pass
         bar_combo.set_active_id("bottom" if is_bottom else "top")
 
         def on_bar_pos(cb):
             pos = cb.get_active_id()
-            if not os.path.isfile(POLYBAR_CONF):
+            try:
+                text = open(bar_conf, encoding="utf-8").read()
+            except OSError:
                 return
-            txt = open(POLYBAR_CONF, "r", encoding="utf-8", errors="ignore").read()
-            txt = re.sub(r"^bottom\s*=.*\n?", "", txt, flags=re.MULTILINE)
-            if pos == "bottom":
-                txt = txt.replace("[bar/winnux]\n", "[bar/winnux]\nbottom = true\n", 1)
-                txt = txt.replace("border-bottom-size", "border-top-size").replace("border-bottom-color", "border-top-color")
-            else:
-                txt = txt.replace("[bar/winnux]\n", "[bar/winnux]\nbottom = false\n", 1)
-                txt = txt.replace("border-top-size", "border-bottom-size").replace("border-top-color", "border-bottom-color")
-            with open(POLYBAR_CONF, "w", encoding="utf-8") as f:
-                f.write(txt)
-            rc_xml = os.path.join(CONFIG_DIR, "openbox", "rc.xml")
-            if os.path.isfile(rc_xml):
-                rc_txt = open(rc_xml, "r", encoding="utf-8", errors="ignore").read()
-                top_m = "4" if pos == "bottom" else "32"
-                rc_txt = re.sub(r"<top>\d+</top>", f"<top>{top_m}</top>", rc_txt, count=1)
-                with open(rc_xml, "w", encoding="utf-8") as f:
-                    f.write(rc_txt)
-            launch = os.path.join(CONFIG_DIR, "polybar", "launch.sh")
-            run_bg(["bash", "-c", f"openbox --reconfigure; '{launch}'; sleep 1.2; pkill -x plank 2>/dev/null || true; plank >/dev/null 2>&1 &"])
+            text = re.sub(r"^bottom\s*=.*$", f"bottom = {'true' if pos == 'bottom' else 'false'}", text, count=1, flags=re.MULTILINE)
+            with open(bar_conf, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            run_bg([os.path.join(CONFIG_DIR, "polybar", "launch.sh")])
 
         bar_combo.connect("changed", on_bar_pos)
         c_app.pack_start(self.make_row("Posición de la barra", "Elige si prefieres la barra de estado arriba o abajo.", bar_combo), False, False, 0)
 
-        # Tamaño del Dock Plank
-        cur_dock_sz = 42
-        sz_out = run_cmd(["gsettings", "get", "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/", "icon-size"])
-        if sz_out.isdigit():
-            cur_dock_sz = int(sz_out)
-        sc_dock = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 28, 64, 2)
-        sc_dock.set_value(cur_dock_sz)
+        cur_panel_sz = 28
+        try:
+            match = re.search(r"^height\s*=\s*(\d+)px", open(bar_conf, encoding="utf-8").read(), re.MULTILINE)
+            if match:
+                cur_panel_sz = int(match.group(1))
+        except OSError:
+            pass
+        sc_dock = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 22, 40, 1)
+        sc_dock.set_value(cur_panel_sz)
         sc_dock.set_size_request(180, -1)
-        sc_dock.connect("value-changed", lambda s: run_bg(["gsettings", "set", "net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/", "icon-size", str(int(s.get_value()))]))
-        c_app.pack_start(self.make_row("Tamaño del Dock", "Ajusta el tamaño de los iconos del dock.", sc_dock), False, False, 0)
+
+        def on_panel_size(scale):
+            value = int(scale.get_value())
+            try:
+                text = open(bar_conf, encoding="utf-8").read()
+            except OSError:
+                return
+            text = re.sub(r"^height\s*=.*$", f"height = {value}px", text, count=1, flags=re.MULTILINE)
+            with open(bar_conf, "w", encoding="utf-8") as fh:
+                fh.write(text)
+
+        sc_dock.connect("value-changed", on_panel_size)
+        sc_dock.connect("button-release-event", lambda *_: (run_bg([os.path.join(CONFIG_DIR, "polybar", "launch.sh")]), False)[1])
+        c_app.pack_start(self.make_row("Altura de la barra", "Ajusta la altura de la cápsula inferior.", sc_dock), False, False, 0)
 
         sw_desk = Gtk.Switch()
-        sw_desk.set_active(run_cmd(["pgrep", "-x", "nemo-desktop"]) != "")
+        sw_desk.set_active(run_cmd(["xfconf-query", "-c", "xfce4-desktop", "-p", "/desktop-icons/style"]) not in ("0", ""))
 
         def on_desk_toggle(sw, _pspec):
-            if sw.get_active():
-                run_bg(["gsettings", "set", "org.nemo.desktop", "show-desktop-icons", "true"])
-                run_bg(["nemo-desktop"])
-            else:
-                run_bg(["gsettings", "set", "org.nemo.desktop", "show-desktop-icons", "false"])
-                run_bg(["pkill", "-x", "nemo-desktop"])
+            run_bg(["xfconf-query", "-c", "xfce4-desktop", "-p", "/desktop-icons/style", "-s", "2" if sw.get_active() else "0", "-t", "int"])
 
         sw_desk.connect("notify::active", on_desk_toggle)
         c_app.pack_start(self.make_row("Iconos en el escritorio", "Muestra carpetas, archivos y accesos directos en el escritorio.", sw_desk), False, False, 0)
@@ -818,7 +859,11 @@ class SettingsApp(Gtk.Window):
         page = self.make_page("Winnux (Apps Windows)", "Compatibilidad para .exe, .msi, juegos y optimización.")
         c_stat = self.make_card()
         wine_ver = run_cmd(["wine", "--version"]) or "No detectado"
-        has_dxvk = "Disponible en el sistema" if (shutil.which("dxvk-setup") or os.path.isdir("/usr/lib/dxvk")) else "Sin paquete detectado"
+        launcher = os.path.join(os.path.dirname(os.path.realpath(__file__)), "winnux-win-run")
+        has_dxvk = {
+            "portable": "Distribución portátil detectada",
+            "package": "Paquete detectado",
+        }.get(run_cmd([launcher, "--check-dxvk"]), "Sin paquete compatible detectado")
         has_gm = "Disponible" if shutil.which("gamemoderun") else "No instalado"
         for k, v in (
             ("Motor Wine", wine_ver),
@@ -827,7 +872,31 @@ class SettingsApp(Gtk.Window):
         ):
             lbl = Gtk.Label(label=v, xalign=1)
             lbl.get_style_context().add_class("info-val")
-            c_stat.pack_start(self.make_row(k, "", lbl), False, False, 0)
+            hint = "La carga depende del prefijo de Wine. Compruébala en el diagnóstico de ejecución." if k.startswith("DXVK") else ""
+            c_stat.pack_start(self.make_row(k, hint, lbl), False, False, 0)
+
+        btn_vulkan = Gtk.Button(label="Comprobar Vulkan")
+        btn_vulkan.get_style_context().add_class("pill-btn")
+        vulkan_result = Gtk.Label(xalign=0, wrap=True, selectable=True, no_show_all=True)
+
+        def check_vulkan(btn):
+            btn.set_sensitive(False)
+            vulkan_result.set_text("Consultando el controlador gráfico…")
+            vulkan_result.show()
+
+            def finish(result):
+                vulkan_result.set_text(result)
+                btn.set_sensitive(True)
+                return GLib.SOURCE_REMOVE
+
+            def probe():
+                GLib.idle_add(finish, inspect_vulkan())
+
+            threading.Thread(target=probe, daemon=True).start()
+
+        btn_vulkan.connect("clicked", check_vulkan)
+        c_stat.pack_start(self.make_row("Controlador gráfico", "Consulta los adaptadores Vulkan que detecta Linux.", btn_vulkan), False, False, 0)
+        c_stat.pack_start(vulkan_result, False, False, 0)
         page.pack_start(c_stat, False, False, 0)
 
         c_act = self.make_card()
@@ -837,7 +906,16 @@ class SettingsApp(Gtk.Window):
         def on_pick_exe(_btn):
             dlg = Gtk.FileChooserDialog(title="Seleccionar ejecutable Windows (.exe)", parent=self, action=Gtk.FileChooserAction.OPEN)
             dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Abrir con Wine", Gtk.ResponseType.APPLY, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+            prefixes = (
+                os.environ.get("WINEPREFIX") or os.path.expanduser("~/.local/share/winnux/wineprefix"),
+                os.path.expanduser("~/.local/share/winnux/wineprefix-dxvk"),
+            )
+            for prefix in dict.fromkeys(map(os.path.realpath, prefixes)):
+                if os.path.isdir(os.path.join(prefix, "drive_c")):
+                    dlg.add_shortcut_folder(prefix)
             dedicated_response = 1
+            wined3d_response = 2
+            dlg.add_button("Probar con WineD3D", wined3d_response)
             adapters = run_cmd(["env", "LC_ALL=C", "switcherooctl", "list"]) if shutil.which("switcherooctl") else ""
             has_dedicated = re.search(r"^\s*Default:[ \t]+no[ \t]*$", adapters, re.MULTILINE)
             if has_dedicated or os.path.isdir("/proc/driver/nvidia/gpus"):
@@ -850,17 +928,19 @@ class SettingsApp(Gtk.Window):
             dlg.add_filter(flt)
             response = dlg.run()
             exe_path = dlg.get_filename()
-            if exe_path and response in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY, dedicated_response):
+            if exe_path and response in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY, dedicated_response, wined3d_response):
                 options = []
                 if response != Gtk.ResponseType.OK:
                     options.append("--wine")
                 if response == dedicated_response:
                     options.append("--dedicated")
+                if response == wined3d_response:
+                    options.append("--wined3d")
                 run_bg(["winnux-win-run", "--reconfigure", *options, "--", exe_path])
             dlg.destroy()
 
         btn_exe.connect("clicked", on_pick_exe)
-        c_act.pack_start(self.make_row("Configurar un programa Windows", "Cambia la versión de Windows (Win 10 / 7 / XP) de cualquier .exe.", btn_exe), False, False, 0)
+        c_act.pack_start(self.make_row("Configurar un programa Windows", "Elige una versión de Windows y un motor gráfico. Busca programas instalados en drive_c dentro de wineprefix o wineprefix-dxvk.", btn_exe), False, False, 0)
 
         btn_logs = Gtk.Button(label="Abrir diagnósticos")
         btn_logs.get_style_context().add_class("pill-btn")
@@ -884,7 +964,9 @@ class SettingsApp(Gtk.Window):
                 "application/x-msi", "application/x-ms-shortcut",
                 "application/x-bat", "application/x-msdos-program",
             )
-            winnux_mime = os.path.expanduser("~/.config/Winnux-mimeapps.list")
+            mime_config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+            os.makedirs(mime_config, exist_ok=True)
+            winnux_mime = os.path.join(mime_config, "winnux-mimeapps.list")
             with open(winnux_mime, "w", encoding="utf-8") as f:
                 f.write("[Default Applications]\n")
                 for m in mimes:
@@ -895,18 +977,6 @@ class SettingsApp(Gtk.Window):
         btn_mime.connect("clicked", on_fix_mime)
         c_act.pack_start(self.make_row("Asociar .exe / .msi en Winnux", "Asegura que el doble clic abra programas Windows solo en Winnux.", btn_mime), False, False, 0)
 
-        btn_clean = Gtk.Button(label="Liberar RAM ahora")
-        btn_clean.get_style_context().add_class("pill-btn")
-
-        def on_clean_wine(btn):
-            btn.set_label("Limpiando...")
-            def task():
-                subprocess.run(["wineserver", "-k"], stderr=subprocess.DEVNULL)
-                GLib.idle_add(lambda: btn.set_label("RAM liberada ✓"))
-            threading.Thread(target=task, daemon=True).start()
-
-        btn_clean.connect("clicked", on_clean_wine)
-        c_act.pack_start(self.make_row("Cerrar procesos Wine en segundo plano", "Detiene wineserver residual para liberar memoria RAM.", btn_clean), False, False, 0)
         page.pack_start(c_act, False, False, 0)
         return page
 

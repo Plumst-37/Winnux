@@ -103,17 +103,33 @@
     font-weight: 500;
 }
 
-/* Compact System Tray & Status Icons */
-.xfce4-panel #systray-5 button,
-.xfce4-panel #pulseaudio-6,
-.xfce4-panel #power-manager-plugin-7,
-.xfce4-panel #xfce4-notification-plugin-8 {
+/* Compact System Tray */
+.xfce4-panel #systray-5 button {
     margin: 5px 1px;
     padding: 0 4px;
 }
 
 .xfce4-panel #genmon-4 {
     padding: 0 8px;
+}
+
+/* Píldora unificada de Ajustes rápidos (Wi-Fi · Volumen · Batería) */
+.xfce4-panel #genmon-16 {
+    margin: 4px 4px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: #E4E4E7;
+    font-family: "Inter", "FontAwesome", sans-serif;
+    font-size: 11.5px;
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.xfce4-panel #genmon-16:hover {
+    background-color: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.30);
+    color: #FFFFFF;
 }
 
 /* Clock (Time + Date) */
@@ -155,4 +171,30 @@ window#whiskermenu-window entry {
 
 window#whiskermenu-window entry:focus {
     border-color: #38BDF8;
+}
+
+window#whiskermenu-window scrolledwindow,
+window#whiskermenu-window viewport,
+window#whiskermenu-window treeview {
+    background-color: transparent;
+    color: #E4E4E7;
+}
+
+window#whiskermenu-window treeview:selected {
+    background-color: rgba(56, 189, 248, 0.20);
+    border-radius: 8px;
+    color: #FFFFFF;
+}
+
+window#whiskermenu-window button {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: #E4E4E7;
+}
+
+window#whiskermenu-window button:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: #FFFFFF;
 }

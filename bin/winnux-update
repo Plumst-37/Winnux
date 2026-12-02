@@ -11,6 +11,12 @@ SYS_COUNT="${SYS_COUNT:-0}"
 LUMA_UPDATE="${LUMA_UPDATE:-0}"
 
 if [ "${1:-}" = "--run" ]; then
+    update_failed() {
+        echo "[!] $1" >&2
+        read -r -p "Presiona ENTER para cerrar..." _ 2>/dev/null || true
+        exit 1
+    }
+
     echo "=================================================================="
     echo "  Winnux — Actualización del Sistema y Entorno"
     echo "=================================================================="
@@ -18,13 +24,15 @@ if [ "${1:-}" = "--run" ]; then
     if [ "$SYS_COUNT" -gt 0 ]; then
         echo "[1/2] Actualizando paquetes del sistema..."
         if command -v apt-get >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get upgrade -y
+            { sudo apt-get update && sudo apt-get upgrade -y; } || update_failed "Falló la actualización del sistema."
         elif command -v pacman >/dev/null 2>&1; then
-            sudo pacman -Syu --noconfirm
+            sudo pacman -Syu --noconfirm || update_failed "Falló la actualización del sistema."
         elif command -v dnf >/dev/null 2>&1; then
-            sudo dnf upgrade -y
+            sudo dnf upgrade -y || update_failed "Falló la actualización del sistema."
         elif command -v zypper >/dev/null 2>&1; then
-            sudo zypper --non-interactive update
+            sudo zypper --non-interactive update || update_failed "Falló la actualización del sistema."
+        else
+            update_failed "No se encontró un gestor de paquetes compatible."
         fi
         echo ""
     fi
@@ -38,16 +46,22 @@ if [ "${1:-}" = "--run" ]; then
             fi
         done
         if [ -x "${HOME}/Documentos/Win/Modificar para pc/Subir Github/install.sh" ]; then
-            bash "${HOME}/Documentos/Win/Modificar para pc/Subir Github/install.sh"
+            bash "${HOME}/Documentos/Win/Modificar para pc/Subir Github/install.sh" ||
+                update_failed "Falló la instalación de la actualización de Winnux."
         elif command -v curl >/dev/null 2>&1; then
-            curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash
+            installer=$(mktemp) || update_failed "No se pudo preparar el instalador temporal."
+            trap 'rm -f -- "$installer"' EXIT
+            curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh -o "$installer" ||
+                update_failed "No se pudo descargar la actualización de Winnux."
+            bash "$installer" || update_failed "Falló la instalación de la actualización de Winnux."
+        else
+            update_failed "No se encontró curl para descargar la actualización de Winnux."
         fi
         NEW_SHA=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Winnux/commits/main" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))" 2>/dev/null || true)
         [ -n "$NEW_SHA" ] && echo "$NEW_SHA" > "${HOME}/.config/winnux/winnux_commit" 2>/dev/null || true
     fi
 
     winnux-updates-status >/dev/null 2>&1 || true
-    command -v polybar-msg >/dev/null 2>&1 && polybar-msg cmd restart >/dev/null 2>&1 || true
     command -v notify-send >/dev/null 2>&1 && notify-send -a "Winnux" "Actualización completada" "Tu sistema y entorno están al día." >/dev/null 2>&1 || true
     echo ""
     echo "[✓] Actualización finalizada."

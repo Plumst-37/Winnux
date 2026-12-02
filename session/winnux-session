@@ -14,8 +14,10 @@ THEME="dark"
 [ -f "$STATE_FILE" ] && source "$STATE_FILE" 2>/dev/null || true
 
 # Asegurar asociación de doble clic (.exe/.msi/.bat/.lnk) exclusivamente en Winnux
-if [ ! -f "${HOME}/.config/Winnux-mimeapps.list" ] && [ -f "${HOME}/.local/share/applications/winnux-winnux-exe.desktop" ]; then
-    cat > "${HOME}/.config/Winnux-mimeapps.list" <<EOF
+MIME_CONFIG_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}"
+if [ ! -f "$MIME_CONFIG_DIR/winnux-mimeapps.list" ] && [ -f "${HOME}/.local/share/applications/winnux-winnux-exe.desktop" ]; then
+    mkdir -p "$MIME_CONFIG_DIR"
+    cat > "$MIME_CONFIG_DIR/winnux-mimeapps.list" <<EOF
 [Default Applications]
 application/x-ms-dos-executable=winnux-winnux-exe.desktop;
 application/x-msdownload=winnux-winnux-exe.desktop;
@@ -54,5 +56,33 @@ if command -v xinput >/dev/null 2>&1; then
         done
     ) &
 fi
+
+# Una sola barra inferior (Polybar): retira el panel XFCE y lanza la cápsula flotante
+(
+    sleep 2
+    pkill -x xfce4-panel 2>/dev/null || true
+    pkill -x plank 2>/dev/null || true
+    if command -v xfconf-query >/dev/null 2>&1; then
+        xfconf-query -c xfce4-session -p /sessions/Failsafe/Client2_Command -s true -t string 2>/dev/null || true
+    fi
+    if [ -x "${CONFIG_DIR}/polybar/launch.sh" ]; then
+        "${CONFIG_DIR}/polybar/launch.sh"
+    fi
+    if command -v gsettings >/dev/null 2>&1 && command -v plank >/dev/null 2>&1; then
+        PLANK="net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
+        gsettings set "$PLANK" theme "Winnux-Glass" 2>/dev/null || true
+        gsettings set "$PLANK" position "top" 2>/dev/null || true
+        gsettings set "$PLANK" alignment "center" 2>/dev/null || true
+        gsettings set "$PLANK" hide-mode "intelligent" 2>/dev/null || true
+        gsettings set "$PLANK" zoom-enabled true 2>/dev/null || true
+        gsettings set "$PLANK" zoom-percent 140 2>/dev/null || true
+        pkill -x plank 2>/dev/null || true
+        plank >/dev/null 2>&1 &
+    fi
+    pkill -x xcape 2>/dev/null || true
+    if command -v xcape >/dev/null 2>&1; then
+        xcape -e 'Super_L=F12' >/dev/null 2>&1 &
+    fi
+) &
 
 exec startxfce4

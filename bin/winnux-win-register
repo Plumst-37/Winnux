@@ -2,14 +2,28 @@
 """Diálogo de registro y selección de versión de Windows para nuevos .exe en Winnux + Winnux."""
 
 import fcntl
+import json
 import os
 import re
+import runpy
+import shutil
+import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
 import tkinter as tk
 import tkinter.font as tkfont
-from tkinter import messagebox
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+FPS_LIMITS = ("auto", "30", "45", "60", "90", "110", "120")
+WINDOWS_VERSIONS = {
+    "win11": "Windows 11",
+    "win10": "Windows 10",
+    "win7": "Windows 7",
+    "winxp": "Windows XP",
+}
 
 
 def pick_font(root):
@@ -60,6 +74,11 @@ def get_registered_entry(vessel_dir, target_path):
                                 "name": parts[0].strip(),
                                 "winver": parts[3].strip() if len(parts) >= 4 else "win10",
                                 "category": parts[5].strip() if len(parts) >= 6 else "programa",
+                                "renderer": parts[6].strip() if db_path == candidates[0] and len(parts) >= 7 else "auto",
+                                "gpu": parts[7].strip() if db_path == candidates[0] and len(parts) >= 8 else "auto",
+                                "vsync": parts[8].strip() if db_path == candidates[0] and len(parts) >= 9 else "auto",
+                                "fps": parts[9].strip() if db_path == candidates[0] and len(parts) >= 10 else "auto",
+                                "hud": parts[10].strip() if db_path == candidates[0] and len(parts) >= 11 else "off",
                             }
         except Exception:
             pass
@@ -70,31 +89,116 @@ def is_registered(vessel_dir, target_path):
     return get_registered_entry(vessel_dir, target_path) is not None
 
 
-def analyze_exe(vessel_dir, target_path):
-    info = {"winver": "win10", "category": "programa", "bits": "32", "api": "gdi"}
-    analyzer = os.path.join(vessel_dir, "core", "analizador_pe.py")
-    if not os.path.isfile(analyzer):
-        return info
+def get_pe_architecture(path):
+    """Read the COFF machine and optional-header format without loading the file."""
     try:
-        out = subprocess.check_output(["python3", analyzer, "--bash-full", target_path], text=True, stderr=subprocess.DEVNULL, timeout=5)
-        for ln in out.splitlines():
-            if ln.startswith("PE_WINVER="):
-                info["winver"] = ln.split("=", 1)[1].strip().strip('"')
-            elif ln.startswith("PE_CATEGORY="):
-                info["category"] = ln.split("=", 1)[1].strip().strip('"')
-            elif ln.startswith("PE_BITS="):
-                info["bits"] = ln.split("=", 1)[1].strip().strip('"')
-            elif ln.startswith("PE_API="):
-                info["api"] = ln.split("=", 1)[1].strip().strip('"')
-    except Exception:
-        pass
+        with open(path, "rb") as executable:
+            header = executable.read(64)
+            if len(header) != 64 or header[:2] != b"MZ":
+                return ""
+            offset = struct.unpack_from("<I", header, 60)[0]
+            if offset < len(header):
+                return ""
+            executable.seek(offset)
+            pe_header = executable.read(26)
+    except OSError:
+        return ""
+    if len(pe_header) != 26 or pe_header[:4] != b"PE\0\0":
+        return ""
+    machine = struct.unpack_from("<H", pe_header, 4)[0]
+    optional_size = struct.unpack_from("<H", pe_header, 20)[0]
+    format_magic = struct.unpack_from("<H", pe_header, 24)[0]
+    if optional_size < 2:
+        return ""
+    return {
+        (0x014C, 0x10B): "x86 · 32 bits",
+        (0x8664, 0x20B): "x86-64 · 64 bits",
+        (0x01C4, 0x10B): "ARM · 32 bits",
+        (0xAA64, 0x20B): "ARM64 · 64 bits",
+    }.get((machine, format_magic), "")
+
+
+def has_dxvk_vulkan_adapter():
+    try:
+        summary = subprocess.check_output(
+            ["vulkaninfo", "--summary"], text=True, stderr=subprocess.DEVNULL,
+            env={**os.environ, "LC_ALL": "C"}, timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for adapter in re.split(r"^GPU\d+:[ \t]*$", summary, flags=re.MULTILINE)[1:]:
+        version = re.search(r"^[ \t]*apiVersion\s*=\s*(\d+)\.(\d+)", adapter, re.MULTILINE)
+        device = re.search(r"^[ \t]*deviceType\s*=\s*PHYSICAL_DEVICE_TYPE_(INTEGRATED|DISCRETE)_GPU\b", adapter, re.MULTILINE)
+        if device and version and tuple(map(int, version.groups())) >= (1, 3):
+            return True
+    return False
+
+
+def detect_imported_graphics_api(target_path):
+    try:
+        imports = subprocess.check_output(
+            ["objdump", "-p", "--", target_path],
+            env={**os.environ, "LC_ALL": "C"}, stderr=subprocess.DEVNULL,
+            text=True, errors="replace", timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    dlls = {name.lower() for name in re.findall(r"^[ \t]*DLL Name:[ \t]*(\S+)", imports, re.MULTILINE)}
+    older_d3d = [api for api in ("d3d8", "d3d9", "d3d10", "d3d10_1", "d3d11") if f"{api}.dll" in dlls]
+    matches = {
+        "d3d12": bool(dlls & {"d3d12.dll", "d3d12core.dll"}),
+        "/".join(older_d3d): bool(older_d3d),
+        "opengl": "opengl32.dll" in dlls,
+        "vulkan": "vulkan-1.dll" in dlls,
+    }
+    detected = [api for api, present in matches.items() if present]
+    if len(detected) > 1:
+        return "multiple"
+    return detected[0] if detected else ""
+
+
+def analyze_exe(vessel_dir, target_path):
+    info = {"winver": "win10", "category": "programa", "architecture": get_pe_architecture(target_path), "api": ""}
+    analyzer = os.path.join(vessel_dir, "core", "analizador_pe.py")
+    if os.path.isfile(analyzer):
+        try:
+            out = subprocess.check_output(["python3", analyzer, "--bash-full", target_path], text=True, stderr=subprocess.DEVNULL, timeout=5)
+            for ln in out.splitlines():
+                if ln.startswith("PE_WINVER="):
+                    info["winver"] = ln.split("=", 1)[1].strip().strip('"')
+                elif ln.startswith("PE_CATEGORY="):
+                    info["category"] = ln.split("=", 1)[1].strip().strip('"')
+                elif ln.startswith("PE_API="):
+                    info["api"] = ln.split("=", 1)[1].strip().strip('"')
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            pass
+    if not info["api"] and info["architecture"] and target_path.lower().endswith(".exe"):
+        info["api"] = detect_imported_graphics_api(target_path)
     return info
 
 
-def save_to_db(vessel_dir, name, target_path, winver, category):
+def missing_wine_libraries(log_file):
+    if not log_file:
+        return []
+    names = {}
+    try:
+        with open(log_file, encoding="utf-8", errors="replace") as log:
+            for line in log:
+                match = re.search(r"err:module:import_dll Library (.{1,128}?) \(which is needed by .*\) not found", line)
+                if match:
+                    name = match[1]
+                    names.setdefault(name.lower(), name)
+                    if len(names) == 4:
+                        break
+    except OSError:
+        return []
+    return list(names.values())
+
+
+def save_to_db(vessel_dir, name, target_path, winver, category, renderer="auto", gpu="auto", vsync="auto", fps="auto", hud="off"):
     target_real = os.path.realpath(target_path)
     target_base = os.path.basename(target_real).lower()
-    entry = f"{name}|{target_path}|compartido|{winver}|off|{category}\n"
+    entry = f"{name}|{target_path}|compartido|{winver}|off|{category}"
     db_targets = [os.path.expanduser("~/.local/share/winnux/winapps.db")]
     if os.path.isdir(vessel_dir):
         datos_dir = os.path.join(vessel_dir, "datos")
@@ -123,7 +227,8 @@ def save_to_db(vessel_dir, name, target_path, winver, category):
             ) as output:
                 temp_path = output.name
                 try:
-                    output.writelines([*lines, entry])
+                    saved_entry = f"{entry}|{renderer}|{gpu}|{vsync}|{fps}|{hud}" if db_path == db_targets[0] else entry
+                    output.writelines([*lines, saved_entry + "\n"])
                     output.close()
                     os.replace(temp_path, db_path)
                 finally:
@@ -137,6 +242,7 @@ def main():
     error_code = ""
     log_file = ""
     offer_wine = False
+    offer_wined3d = False
     target_arg = ""
     i = 0
     while i < len(args):
@@ -150,6 +256,8 @@ def main():
             i += 1
         elif args[i] == "--offer-wine":
             offer_wine = True
+        elif args[i] == "--offer-wined3d":
+            offer_wined3d = True
         elif not target_arg:
             target_arg = args[i]
         i += 1
@@ -166,13 +274,37 @@ def main():
         sys.exit(0)
 
     info = analyze_exe(vessel_dir, target_path)
+    matched_profile = None
+    readiness = None
+    try:
+        import importlib.util
+        compat_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "winnux-compat-check")
+        if os.path.isfile(compat_path):
+            loader = importlib.machinery.SourceFileLoader("winnux_compat_check", compat_path)
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            compat_mod = importlib.util.module_from_spec(spec)
+            loader.exec_module(compat_mod)
+            matched_profile = compat_mod.match_profile(target_path, info)
+            readiness = compat_mod.hardware_readiness()
+    except Exception:
+        pass
+
     base_name = os.path.splitext(os.path.basename(target_path))[0]
     clean_name = existing["name"] if (existing and existing["name"]) else re.sub(r"[_]+", " ", base_name).strip()
-    default_winver = existing["winver"] if (existing and existing["winver"] in ("win10", "win7", "winxp")) else info["winver"]
-    default_cat = existing["category"] if (existing and existing["category"] in ("programa", "juego")) else info["category"]
+    recommended_winver = (
+        matched_profile["winver"]
+        if matched_profile and matched_profile.get("winver") in WINDOWS_VERSIONS
+        else (info["winver"] if info["winver"] in WINDOWS_VERSIONS else "win10")
+    )
+    default_winver = existing["winver"] if existing and existing["winver"] in WINDOWS_VERSIONS else recommended_winver
+    default_cat = (
+        existing["category"]
+        if (existing and existing["category"] in ("programa", "juego"))
+        else (matched_profile.get("category", info["category"]) if matched_profile else info["category"])
+    )
 
     root = tk.Tk()
-    root.title("Winnux — Cambiar Versión de Windows" if reconfigure else "Winnux — Compatibilidad Windows")
+    root.title("Winnux — Compatibilidad con Windows")
     root.resizable(False, False)
     root.attributes("-topmost", True)
     try:
@@ -181,10 +313,8 @@ def main():
         pass
 
     font_family = pick_font(root)
-    w, h = 470, (460 if error_code else 355)
     sw = root.winfo_screenwidth()
     sh = root.winfo_screenheight()
-    root.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
 
     bg = "#151024"
     card = "#1E1733"
@@ -192,20 +322,64 @@ def main():
     sub = "#C084FC"
     accent = "#8B5CF6"
     root.configure(bg=bg, highlightbackground=accent, highlightthickness=1)
+    viewport = tk.Frame(root, bg=bg)
+    canvas = tk.Canvas(viewport, bg=bg, highlightthickness=0)
+    scrollbar = ttk.Scrollbar(viewport, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=scrollbar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    body = tk.Frame(canvas, bg=bg)
+    body_id = canvas.create_window(0, 0, window=body, anchor="nw")
+    canvas.bind("<Configure>", lambda event: canvas.itemconfigure(body_id, width=event.width))
+    body.bind("<Configure>", lambda event: canvas.configure(scrollregion=canvas.bbox(body_id)))
 
-    header_txt = "Cambiar Versión de Windows" if reconfigure else "Ejecutable Windows Detectado"
-    tk.Label(root, text=header_txt, font=(font_family, 13, "bold"), fg=fg, bg=bg).pack(pady=(16, 2))
-    det_txt = f"Detectado: {'Juego 3D' if info['category'] == 'juego' else 'Programa'} ({info['bits']}-bit · {info['api'].upper()})"
-    tk.Label(root, text=det_txt, font=(font_family, 9), fg="#A79AC8", bg=bg).pack(pady=(0, 10))
+    header_txt = "Configurar aplicación de Windows" if reconfigure else "Archivo de Windows"
+    tk.Label(body, text=header_txt, font=(font_family, 13, "bold"), fg=fg, bg=bg).pack(pady=(16, 2))
+    extension = os.path.splitext(target_path)[1].lower()
+    file_type = {".msi": "Instalador MSI", ".bat": "Script por lotes", ".cmd": "Script por lotes",
+                 ".lnk": "Acceso directo"}.get(extension, "Arquitectura sin identificar")
+    details = [info["architecture"] or file_type]
+    if info["api"] == "multiple":
+        details.append("Varias API gráficas")
+    elif info["api"]:
+        details.append(info["api"].upper())
+    det_txt = "  ·  ".join(details)
+    tk.Label(body, text=det_txt, font=(font_family, 9), fg="#A79AC8", bg=bg).pack(pady=(0, 10))
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "winnux"
+    history_db = state / "renderer-history.sqlite3"
+    if existing and existing["category"] == "juego" and history_db.is_file():
+        try:
+            with sqlite3.connect(f"{history_db.resolve().as_uri()}?mode=ro", uri=True, timeout=0.2) as history:
+                last_sample = history.execute(
+                    "SELECT fps, gpu FROM play_sessions WHERE target = ?", (target_path,),
+                ).fetchone()
+            if last_sample:
+                average, gpu = last_sample
+                text = f"Última muestra en partida · {average:.1f} FPS medios"
+                if gpu:
+                    text += f" · {gpu}"
+                tk.Label(body, text=text, fg="#A79AC8", bg=bg, wraplength=410).pack(pady=(0, 8))
+        except (OSError, sqlite3.Error):
+            pass
 
     if error_code:
-        err_box = tk.Frame(root, bg="#36182C", padx=12, pady=8, highlightbackground="#F43F5E", highlightthickness=1)
+        error_messages = {
+            "WIN-MISSING-WINE": "Wine no está disponible. Instala el componente Wine para ejecutar este archivo.",
+            "WIN-DXVK-SETUP": "No se pudo preparar DXVK. Abre el diagnóstico para revisar las dependencias o selecciona WineD3D (OpenGL) y pulsa Guardar e Iniciar.",
+            "WIN-MISSING-DLL": "Wine no encontró una biblioteca requerida. Abre el diagnóstico para identificar la DLL y comprobar los requisitos del programa o de su instalador.",
+            "WIN-D3D12-START": "El programa no se inició con Direct3D 12 de Wine. Abre el diagnóstico para ver el error y usa Comprobar Vulkan en Configuración de Winnux para revisar la GPU y el controlador.",
+        }
+        if error_code == "WIN-MISSING-DLL":
+            missing_libraries = missing_wine_libraries(log_file)
+            if missing_libraries:
+                error_messages[error_code] = (
+                    f"Bibliotecas que Wine no encontró\n{', '.join(missing_libraries)}\n"
+                    "Abre el diagnóstico para consultar los detalles y comprueba los requisitos del programa."
+                )
+        err_box = tk.Frame(body, bg="#36182C", padx=12, pady=8, highlightbackground="#F43F5E", highlightthickness=1)
         err_box.pack(fill="x", padx=20, pady=(0, 10))
         tk.Label(
             err_box,
-            text=("Wine no está disponible. Instala el componente Wine para ejecutar este archivo."
-                  if error_code == "WIN-MISSING-WINE" else
-                  f"No se pudo abrir ({error_code}). Consulta el diagnóstico antes de reintentar."),
+            text=error_messages.get(error_code, f"No se pudo abrir ({error_code}). Consulta el diagnóstico antes de reintentar."),
             font=(font_family, 9, "bold"), fg="#FDA4AF", bg="#36182C", wraplength=410, justify="left"
         ).pack(anchor="w")
 
@@ -218,7 +392,29 @@ def main():
 
         tk.Button(err_box, text="Abrir diagnóstico", command=show_log, cursor="hand2").pack(anchor="w", pady=(6, 0))
 
-    frm = tk.Frame(root, bg=card, padx=16, pady=14, highlightbackground="#342857", highlightthickness=1)
+    if matched_profile or readiness:
+        prof_box = tk.Frame(body, bg="#14232E", padx=12, pady=8, highlightbackground="#38BDF8", highlightthickness=1)
+        prof_box.pack(fill="x", padx=20, pady=(0, 10))
+        lines = []
+        if matched_profile:
+            conf = matched_profile.get("confidence", "estimado").upper()
+            gpus = ", ".join(matched_profile.get("tested_gpus", []))
+            lines.append(f"Perfil [{conf}]: {matched_profile.get('name', 'Recomendado')} · {matched_profile.get('renderer', 'dxvk').upper()}")
+            if gpus:
+                lines.append(f"GPUs probadas: {gpus}")
+            if matched_profile.get("notes"):
+                lines.append(matched_profile["notes"])
+        if readiness:
+            miss = ", ".join(readiness.get("missing", []))
+            status = f"Sistema listo al {readiness['score']}%" + (f" (falta: {miss})" if miss else " (Wine + DXVK + Vulkan OK)")
+            lines.append(status)
+        tk.Label(
+            prof_box,
+            text="\n".join(lines),
+            font=(font_family, 8), fg="#BAE6FD", bg="#14232E", wraplength=410, justify="left"
+        ).pack(anchor="w")
+
+    frm = tk.Frame(body, bg=card, padx=16, pady=14, highlightbackground="#342857", highlightthickness=1)
     frm.pack(fill="x", padx=20)
 
     tk.Label(frm, text="Nombre de la aplicación:", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
@@ -227,15 +423,19 @@ def main():
     name_entry.pack(fill="x", pady=(4, 12), ipady=6, ipadx=6)
 
     tk.Label(frm, text="¿Con qué versión de Windows quieres iniciar?", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
-    winver_var = tk.StringVar(value=default_winver if default_winver in ("win10", "win7", "winxp") else "win10")
+    winver_var = tk.StringVar(value=default_winver if default_winver in WINDOWS_VERSIONS else "win10")
     wv_frame = tk.Frame(frm, bg=card)
     wv_frame.pack(fill="x", pady=(5, 12))
-    for label, val in (("Windows 10", "win10"), ("Windows 7", "win7"), ("Windows XP", "winxp")):
+    for val, label in WINDOWS_VERSIONS.items():
         tk.Radiobutton(
             wv_frame, text=label, variable=winver_var, value=val,
             bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
             font=(font_family, 9)
         ).pack(side="left", padx=(0, 14))
+    tk.Label(
+        frm, text=f"Recomendado: {WINDOWS_VERSIONS[recommended_winver]}",
+        fg=sub, bg=card, font=(font_family, 9), anchor="w",
+    ).pack(fill="x", pady=(0, 8))
 
     tk.Label(frm, text="Modo de compatibilidad:", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x")
     cat_var = tk.StringVar(value=default_cat if default_cat in ("programa", "juego") else "programa")
@@ -248,17 +448,123 @@ def main():
             font=(font_family, 9)
         ).pack(side="left", padx=(0, 12))
 
+    saved_renderer = existing["renderer"] if existing else "auto"
+    default_prefix = os.environ.get("WINEPREFIX") or os.path.expanduser("~/.local/share/winnux/wineprefix")
+    default_drive = os.path.realpath(os.path.join(default_prefix, "drive_c"))
+    dxvk_drive = os.path.realpath(os.path.expanduser("~/.local/share/winnux/wineprefix-dxvk/drive_c"))
+    installed_in_dxvk = os.path.commonpath((target_path, dxvk_drive)) == dxvk_drive
+    installed_in_wine = os.path.commonpath((target_path, default_drive)) == default_drive
+    launcher = Path(__file__).resolve().with_name("winnux-win-run")
+    try:
+        dxvk_available = subprocess.run(
+            [str(launcher), "--check-dxvk"], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=2,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        dxvk_available = False
+    can_use_dxvk = saved_renderer == "dxvk" or installed_in_dxvk or dxvk_available
+    graphics_api = re.sub(r"[^a-z0-9]", "", info["api"].lower())
+    uses_d3d12 = graphics_api in ("dx12", "d3d12", "directx12", "direct3d12")
+    uses_opengl_or_vulkan = graphics_api in ("opengl", "vulkan")
+    can_compare_renderers = not uses_d3d12 and not uses_opengl_or_vulkan
+    uses_legacy_d3d = re.fullmatch(r"(?:(?:d3d|dx|direct3d|directx)(?:8|9|10(?:1)?|11))+", graphics_api) is not None
+    recommend_game_renderer = (
+        not existing and extension == ".exe" and not installed_in_wine and not installed_in_dxvk
+        and can_compare_renderers and graphics_api != "multiple" and (dxvk_available or uses_legacy_d3d)
+    )
+    if not existing and extension == ".exe" and uses_d3d12:
+        saved_renderer = "wine-d3d12"
+    elif not existing and extension == ".exe" and uses_opengl_or_vulkan and not installed_in_dxvk:
+        saved_renderer = "wine"
+    elif installed_in_dxvk and saved_renderer not in ("wined3d", "wined3d-dxvk", "wine-d3d12"):
+        saved_renderer = "dxvk"
+    renderer_var = tk.StringVar(value=saved_renderer if saved_renderer in ("wine", "wined3d", "wined3d-dxvk", "dxvk", "wine-d3d12") else "auto")
+    if recommend_game_renderer:
+        vulkan_ready = None
+
+        def select_game_default(*_):
+            nonlocal vulkan_ready
+            if cat_var.get() == "juego" and renderer_var.get() == "auto":
+                if vulkan_ready is None:
+                    vulkan_ready = dxvk_available and has_dxvk_vulkan_adapter()
+                if vulkan_ready:
+                    renderer_var.set("dxvk")
+                elif uses_legacy_d3d and shutil.which("wine"):
+                    renderer_var.set("wined3d")
+        cat_var.trace_add("write", select_game_default)
+        select_game_default()
+    gpu_var = tk.StringVar(value="dedicated" if existing and existing["gpu"] == "dedicated" else "auto")
+    vsync_var = tk.StringVar(value="off" if existing and existing["vsync"] == "off" else "auto")
+    fps = existing["fps"] if existing and existing["fps"] in FPS_LIMITS else "auto"
+    fps_menu = None
+    hud_var = tk.StringVar(value="on" if existing and existing["hud"] == "on" else "off")
+    if extension in (".exe", ".lnk", ".msi", ".bat", ".cmd"):
+        tk.Label(frm, text="Motor gráfico", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x", pady=(12, 0))
+        renderer_frame = tk.Frame(frm, bg=card)
+        renderer_frame.pack(fill="x", pady=(5, 0))
+        renderers = [("WineD3D (OpenGL)", "wined3d"), ("Direct3D 12 de Wine (Vulkan)", "wine-d3d12")]
+        if not installed_in_dxvk:
+            renderers[0:0] = [("Predeterminado", "auto"), ("Wine del sistema", "wine")]
+        if saved_renderer == "wined3d-dxvk":
+            renderers.append(("WineD3D en prefijo DXVK", "wined3d-dxvk"))
+        if can_use_dxvk:
+            renderers.append(("DXVK (Vulkan, prefijo separado)", "dxvk"))
+        for label, val in renderers:
+            tk.Radiobutton(
+                renderer_frame, text=label, variable=renderer_var, value=val,
+                bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+                font=(font_family, 9)
+            ).pack(anchor="w")
+
+        tk.Label(frm, text="Procesador gráfico", font=(font_family, 9, "bold"), fg=fg, bg=card, anchor="w").pack(fill="x", pady=(12, 0))
+        gpu_frame = tk.Frame(frm, bg=card)
+        gpu_frame.pack(fill="x", pady=(5, 0))
+        for label, val in (("Automático", "auto"), ("GPU dedicada si está disponible", "dedicated")):
+            tk.Radiobutton(
+                gpu_frame, text=label, variable=gpu_var, value=val,
+                bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+                font=(font_family, 9)
+            ).pack(side="left", padx=(0, 14))
+
+        tk.Checkbutton(
+            frm, text="Desactivar VSync (OpenGL y DXVK)", variable=vsync_var, onvalue="off", offvalue="auto",
+            bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+            font=(font_family, 9)
+        ).pack(anchor="w", pady=(8, 0))
+        fps_row = tk.Frame(frm, bg=card)
+        fps_row.pack(fill="x", pady=(8, 0))
+        tk.Label(fps_row, text="Límite de FPS", fg=fg, bg=card, font=(font_family, 9)).pack(side="left", padx=(0, 10))
+        fps_menu = ttk.Combobox(fps_row, state="readonly", width=22, values=("110 en perfil Juego", *FPS_LIMITS[1:]))
+        fps_menu.current(FPS_LIMITS.index(fps))
+        fps_menu.pack(side="left")
+        if extension in (".exe", ".lnk"):
+            tk.Checkbutton(
+                frm, text="Mostrar FPS (MangoHud)", variable=hud_var, onvalue="on", offvalue="off",
+                bg=card, fg=fg, selectcolor="#2E224A", activebackground=card, activeforeground=sub,
+                font=(font_family, 9), state="normal" if shutil.which("mangohud") else "disabled",
+            ).pack(anchor="w", pady=(8, 0))
+
     result = {"code": 2}
 
-    def on_accept(event=None, *, code=0):
+    def save_profile():
         final_name = name_var.get().strip() or clean_name
         if any(char in final_name + target_path for char in "|\r\n"):
             messagebox.showerror("Compatibilidad Windows", "El nombre o la ruta contiene caracteres que el registro no admite.", parent=root)
-            return
+            return False
         try:
-            save_to_db(vessel_dir, final_name, target_path, winver_var.get(), cat_var.get())
+            save_to_db(
+                vessel_dir, final_name, target_path, winver_var.get(), cat_var.get(),
+                renderer_var.get(), gpu_var.get(), vsync_var.get(),
+                FPS_LIMITS[fps_menu.current()] if fps_menu is not None else fps,
+                hud_var.get(),
+            )
         except OSError as error:
             messagebox.showerror("No se pudo guardar el perfil", str(error), parent=root)
+            return False
+        return True
+
+    def on_accept(event=None, *, code=0):
+        if not save_profile():
             return
         result["code"] = code
         root.destroy()
@@ -266,8 +572,134 @@ def main():
     def on_cancel(event=None):
         root.destroy()
 
+    analyzer = Path(__file__).resolve().with_name("winnux-frametimes")
+    if not analyzer.is_file():
+        analyzer = analyzer.parent.parent / "tools/winnux-frametimes.py"
+
+    def select_fastest(captures, shared_prefix=False):
+        try:
+            metrics = runpy.run_path(str(analyzer))
+            winner, scores = metrics["compare_renderers"](*captures)
+            dxvk_gpu, wined3d_gpu = (
+                metrics["read_mangohud_gpu"](capture) or "GPU sin registrar" for capture in captures
+            )
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Comparar FPS", str(error), parent=root)
+            return
+        history_note = ""
+        if shared_prefix and "GPU sin registrar" not in (dxvk_gpu, wined3d_gpu):
+            try:
+                executable = Path(target_path)
+                version = executable.stat()
+                profile = json.dumps([
+                    str(executable.resolve()), version.st_size, version.st_mtime_ns,
+                    os.uname().release, dxvk_gpu, wined3d_gpu, gpu_var.get(), vsync_var.get(), winver_var.get(),
+                ])
+                learned, trials = metrics["learn_renderer"](history_db, profile, scores)
+                winner = learned or winner
+                if trials > 1:
+                    history_note = f"Motor elegido con la mediana de {trials} pruebas de este juego.\n\n"
+            except (OSError, sqlite3.Error):
+                history_note = "Se usó la prueba actual. No se pudo actualizar el historial.\n\n"
+        renderer_var.set("wined3d-dxvk" if shared_prefix and winner == "wined3d" and not installed_in_dxvk else winner)
+        cat_var.set("juego")
+        if not save_profile():
+            return
+        label = "DXVK" if winner == "dxvk" else "WineD3D"
+        dxvk_fps, dxvk_p99 = scores["dxvk"]
+        wined3d_fps, wined3d_p99 = scores["wined3d"]
+        messagebox.showinfo(
+            "Comparar FPS",
+            f"Motor guardado para este juego: {label}.\n\n"
+            f"{history_note}"
+            f"DXVK · {dxvk_fps:.1f} FPS de media · p99 de {dxvk_p99:.2f} ms\n{dxvk_gpu}\n\n"
+            f"WineD3D · {wined3d_fps:.1f} FPS de media · p99 de {wined3d_p99:.2f} ms\n{wined3d_gpu}\n\n"
+            "Un p99 más bajo indica que el 99 % de los intervalos entre fotogramas se completó en menos tiempo.",
+            parent=root,
+        )
+        result["code"] = 0
+        root.destroy()
+
+    def compare_fps():
+        captures = []
+        for name in ("DXVK", "WineD3D"):
+            capture = filedialog.askopenfilename(
+                parent=root, title=f"Captura de FPS con {name}", filetypes=[("Capturas CSV", "*.csv")],
+            )
+            if not capture:
+                return
+            captures.append(Path(capture))
+        select_fastest(captures)
+
+    def measure_fps():
+        if not shutil.which("mangohud"):
+            messagebox.showerror("Medir FPS", "Instala MangoHud para medir desde Winnux.", parent=root)
+            return
+        if not save_profile():
+            return
+        captures = []
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "winnux"
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            session = Path(tempfile.mkdtemp(prefix="comparar-fps.", dir=cache))
+        except OSError as error:
+            messagebox.showerror("Medir FPS", str(error), parent=root)
+            return
+
+        def launch_pass(motor, *, retry=False):
+            label = "DXVK" if motor == "dxvk" else "WineD3D"
+            if not retry and not messagebox.askokcancel(
+                "Medir FPS",
+                f"Se abrirá el juego con {label}. Entra en la misma escena y pulsa Mayús izquierda + F2 una sola vez. "
+                "Deja que MangoHud complete los 20 segundos y después cierra el juego normalmente.",
+                parent=root,
+            ):
+                return
+            try:
+                directory = Path(tempfile.mkdtemp(prefix=f"{motor}.", dir=session))
+                process = subprocess.Popen([str(launcher), "--capture-fps", motor, str(directory), "--", target_path])
+            except OSError as error:
+                messagebox.showerror("Medir FPS", str(error), parent=root)
+                return
+            root.withdraw()
+
+            def finish_pass():
+                if process.poll() is None:
+                    root.after(400, finish_pass)
+                    return
+                root.deiconify()
+                try:
+                    if process.returncode != 0:
+                        raise ValueError(f"El juego terminó con código {process.returncode}.")
+                    capture = runpy.run_path(str(analyzer))["completed_mangohud_capture"](directory)
+                except (OSError, ValueError) as error:
+                    retry_capture = messagebox.askretrycancel(
+                        "Medir FPS",
+                        f"No se completó la captura con {label}. {error}\nSe conserva el motor guardado. "
+                        "Al reintentar, pulsa Mayús izquierda + F2 una sola vez y deja que MangoHud complete los 20 segundos.",
+                        parent=root,
+                    )
+                    if retry_capture:
+                        root.after(0, lambda: launch_pass(motor, retry=True))
+                    return
+                captures.append(capture)
+                if motor == "dxvk":
+                    launch_pass("wined3d")
+                else:
+                    select_fastest(captures, shared_prefix=True)
+
+            root.after(400, finish_pass)
+
+        launch_pass("dxvk")
+
+    if extension == ".exe" and can_use_dxvk and can_compare_renderers:
+        if dxvk_available and (installed_in_dxvk or not installed_in_wine):
+            tk.Button(frm, text="Medir y elegir el motor…", command=measure_fps, cursor="hand2").pack(anchor="w", pady=(8, 0))
+        tk.Button(frm, text="Elegir motor por FPS…", command=compare_fps, cursor="hand2").pack(anchor="w", pady=(8, 0))
+
     btn_frame = tk.Frame(root, bg=bg)
-    btn_frame.pack(pady=16)
+    btn_frame.pack(side="bottom", pady=16)
+    viewport.pack(fill="both", expand=True)
     launch_button = tk.Button(
         btn_frame, text="Guardar e Iniciar", command=on_accept,
         bg=accent, fg="#FFFFFF", activebackground="#A855F7", activeforeground="#FFFFFF",
@@ -276,9 +708,11 @@ def main():
     launch_button.pack(side="left", padx=6)
     if error_code == "WIN-MISSING-WINE":
         launch_button.configure(state="disabled")
-    if offer_wine:
+    if offer_wine or offer_wined3d:
         tk.Button(
-            btn_frame, text="Probar con Wine", command=lambda: on_accept(code=3),
+            btn_frame,
+            text="Probar con Wine" if offer_wine else "Probar con WineD3D",
+            command=lambda: on_accept(code=3 if offer_wine else 4),
             bg="#282042", fg=fg, activebackground="#332852", activeforeground=fg,
             font=(font_family, 9), relief="flat", padx=8, pady=6, cursor="hand2",
         ).pack(side="left", padx=4)
@@ -292,6 +726,16 @@ def main():
         root.bind("<Return>", on_accept)
     root.bind("<Escape>", on_cancel)
     root.protocol("WM_DELETE_WINDOW", on_cancel)
+    root.update_idletasks()
+    w = min(sw - 16, max(486, body.winfo_reqwidth() + 20, btn_frame.winfo_reqwidth() + 8))
+    content_height = body.winfo_reqheight()
+    h = min(sh - 48, content_height + btn_frame.winfo_reqheight() + 34)
+    if h < content_height + btn_frame.winfo_reqheight() + 34:
+        scrollbar.pack(side="right", fill="y")
+        root.bind("<Button-4>", lambda event: canvas.yview_scroll(-1, "units"))
+        root.bind("<Button-5>", lambda event: canvas.yview_scroll(1, "units"))
+        root.bind("<MouseWheel>", lambda event: canvas.yview_scroll(-1 if event.delta > 0 else 1, "units"))
+    root.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
     root.mainloop()
 
     sys.exit(result["code"])

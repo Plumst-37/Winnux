@@ -1,0 +1,903 @@
+#!/usr/bin/env python3
+"""Ajustes rápidos de Winnux: popover GTK3 con Wi-Fi, Bluetooth, volumen y brillo."""
+import glob
+import os
+import shutil
+import signal
+import subprocess
+import sys
+
+PID_FILE = "/tmp/winnux-quick-settings.pid"
+
+
+def _run(cmd: list[str], timeout: float = 4.0) -> str:
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, check=False
+        )
+        return proc.stdout or ""
+    except Exception:
+        return ""
+
+
+def _which(name: str) -> str | None:
+    return shutil.which(name)
+
+
+def wifi_state() -> dict:
+    """Estado Wi-Fi: disponible, activo y SSID conectado."""
+    state = {"available": False, "enabled": False, "connected": ""}
+    if not _which("nmcli"):
+        return state
+    state["available"] = True
+    state["enabled"] = "enabled" in _run(["nmcli", "radio", "wifi"]).lower()
+    for line in _run(["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev"]).splitlines():
+        parts = line.split(":", 2)
+        if len(parts) == 3 and parts[0] == "wifi" and parts[1] == "connected":
+            state["connected"] = parts[2]
+            break
+    return state
+
+
+def parse_wifi_networks(output: str) -> list[dict]:
+    networks: dict[str, dict] = {}
+    for line in output.splitlines():
+        if ":" not in line:
+            continue
+        in_use, rest = line.split(":", 1)
+        try:
+            ssid, signal, security = rest.rsplit(":", 2)
+        except ValueError:
+            continue
+        if not ssid:
+            continue
+        try:
+            strength = int(signal)
+        except ValueError:
+            strength = 0
+        current = networks.get(ssid)
+        if current is None or strength > current["signal"]:
+            networks[ssid] = {
+                "ssid": ssid,
+                "signal": strength,
+                "security": security.strip(),
+                "active": in_use.strip() == "*",
+            }
+    return sorted(networks.values(), key=lambda n: n["signal"], reverse=True)
+
+
+def wifi_networks() -> list[dict]:
+    if not _which("nmcli"):
+        return []
+    return parse_wifi_networks(
+        _run(
+            [
+                "nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY",
+                "dev", "wifi", "list", "--rescan", "no",
+            ]
+        )
+    )
+
+
+def wifi_set_enabled(enabled: bool) -> bool:
+    if not _which("nmcli"):
+        return False
+    _run(["nmcli", "radio", "wifi", "on" if enabled else "off"])
+    return True
+
+
+def wifi_connect(ssid: str, password: str | None = None) -> bool:
+    if not _which("nmcli") or not ssid:
+        return False
+    cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+    if password:
+        cmd += ["password", password]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=30, check=False
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def _wifi_device() -> str:
+    for line in _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "dev"]).splitlines():
+        parts = line.split(":")
+        if len(parts) >= 3 and parts[1] == "wifi" and parts[2] == "connected":
+            return parts[0]
+    return ""
+
+
+def wifi_disconnect() -> bool:
+    if not _which("nmcli"):
+        return False
+    device = _wifi_device()
+    if not device:
+        return False
+    _run(["nmcli", "dev", "disconnect", device])
+    return True
+
+
+def bt_state() -> dict:
+    state = {"available": False, "enabled": False}
+    if not _which("bluetoothctl"):
+        return state
+    state["available"] = True
+    out = _run(["bluetoothctl", "show"])
+    state["enabled"] = "Powered: yes" in out
+    return state
+
+
+def parse_bt_devices(output: str) -> list[dict]:
+    devices = []
+    for line in output.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and parts[0] == "Device":
+            devices.append({"mac": parts[1], "name": parts[2]})
+    return devices
+
+
+def bt_devices() -> list[dict]:
+    if not _which("bluetoothctl"):
+        return []
+    devices = parse_bt_devices(_run(["bluetoothctl", "devices", "Paired"]))
+    for device in devices[:8]:
+        info = _run(["bluetoothctl", "info", device["mac"]])
+        device["connected"] = "Connected: yes" in info
+    return devices
+
+
+def bt_set_enabled(enabled: bool) -> bool:
+    if not _which("bluetoothctl"):
+        return False
+    _run(["bluetoothctl", "power", "on" if enabled else "off"])
+    return True
+
+
+def bt_connect(mac: str) -> bool:
+    if not _which("bluetoothctl") or not mac:
+        return False
+    _run(["bluetoothctl", "connect", mac], timeout=15)
+    return True
+
+
+def bt_disconnect(mac: str) -> bool:
+    if not _which("bluetoothctl") or not mac:
+        return False
+    _run(["bluetoothctl", "disconnect", mac], timeout=10)
+    return True
+
+
+def airplane_set(enabled: bool) -> bool:
+    if _which("nmcli"):
+        _run(["nmcli", "radio", "all", "off" if enabled else "on"])
+    if _which("bluetoothctl"):
+        _run(["bluetoothctl", "power", "off" if enabled else "on"])
+    return True
+
+
+def dnd_enabled() -> bool:
+    return _run(["dunstctl", "is-paused"]).strip() == "true"
+
+
+def dnd_set(enabled: bool) -> bool:
+    if not _which("dunstctl"):
+        return False
+    _run(["dunstctl", "set-paused", "true" if enabled else "false"])
+    return True
+
+
+def get_volume() -> int:
+    out = _run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+    for token in out.split():
+        if token.endswith("%"):
+            try:
+                return max(0, min(100, int(token[:-1])))
+            except ValueError:
+                break
+    return 40
+
+
+def set_volume(value: int) -> bool:
+    if not _which("pactl"):
+        return False
+    _run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{int(value)}%"])
+    return True
+
+
+def get_mute() -> bool:
+    return "yes" in _run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
+
+
+def toggle_mute() -> bool:
+    if not _which("pactl"):
+        return False
+    _run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+    return True
+
+
+def _brightness_sysfs() -> int | None:
+    for directory in glob.glob("/sys/class/backlight/*"):
+        try:
+            with open(os.path.join(directory, "brightness"), encoding="ascii") as fh:
+                current = int(fh.read().strip())
+            with open(os.path.join(directory, "max_brightness"), encoding="ascii") as fh:
+                maximum = int(fh.read().strip())
+            if maximum > 0:
+                return max(1, min(100, round(current * 100 / maximum)))
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _xrandr_primary() -> str:
+    for line in _run(["xrandr", "--query"]).splitlines():
+        if " connected primary " in line:
+            return line.split()[0]
+    return ""
+
+
+def _brightness_xrandr() -> int | None:
+    primary = _xrandr_primary()
+    if not primary:
+        return None
+    in_output = False
+    for line in _run(["xrandr", "--verbose"]).splitlines():
+        if line and not line.startswith(" "):
+            in_output = line.split()[0] == primary
+        elif in_output and "Brightness:" in line:
+            try:
+                return max(1, min(100, round(float(line.split("Brightness:")[1].strip()) * 100)))
+            except ValueError:
+                return None
+    return None
+
+
+def get_brightness() -> int:
+    if _which("brightnessctl"):
+        out = _run(["brightnessctl", "get"]).strip()
+        maximum = _run(["brightnessctl", "max"]).strip()
+        try:
+            if int(maximum) > 0:
+                return max(1, min(100, round(int(out) * 100 / int(maximum))))
+        except ValueError:
+            pass
+    value = _brightness_sysfs()
+    if value is not None:
+        return value
+    value = _brightness_xrandr()
+    return value if value is not None else 100
+
+
+def set_brightness(value: int) -> str:
+    value = max(1, min(100, int(value)))
+    if _which("brightnessctl"):
+        _run(["brightnessctl", "set", f"{value}%"])
+        return "hardware"
+    for directory in glob.glob("/sys/class/backlight/*"):
+        try:
+            with open(os.path.join(directory, "max_brightness"), encoding="ascii") as fh:
+                maximum = int(fh.read().strip())
+            if maximum > 0:
+                with open(os.path.join(directory, "brightness"), "w", encoding="ascii") as fh:
+                    fh.write(str(round(maximum * value / 100)))
+                return "hardware"
+        except (OSError, ValueError):
+            continue
+    primary = _xrandr_primary()
+    if primary and _which("xrandr"):
+        _run(["xrandr", "--output", primary, "--brightness", f"{value / 100:.2f}"])
+        return "xrandr"
+    return "unavailable"
+
+
+CSS = b"""
+window.quick-popover {
+    background-color: #121520;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 16px;
+    color: #F3F4F6;
+}
+.quick-title {
+    color: #F8FAFC;
+    font-family: Inter, "Segoe UI", Sans;
+    font-size: 13px;
+    font-weight: 600;
+}
+.section {
+    background-color: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+    padding: 9px 11px;
+}
+.section-title {
+    color: #94A3B8;
+    font-family: Inter, "Segoe UI", Sans;
+    font-size: 10px;
+    font-weight: 700;
+}
+.tile {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 11px;
+    color: #E2E8F0;
+    padding: 7px 6px;
+    min-height: 46px;
+}
+.tile:hover {
+    background-color: rgba(255, 255, 255, 0.11);
+}
+.tile:checked {
+    background-color: rgba(56, 189, 248, 0.22);
+    border-color: rgba(56, 189, 248, 0.48);
+    color: #FFFFFF;
+}
+.tile label {
+    font-family: Inter, "Segoe UI", Sans;
+    font-size: 10.5px;
+}
+.tile-icon {
+    font-family: FontAwesome, Inter, Sans;
+    font-size: 17px;
+}
+.row-label {
+    color: #EDEDED;
+    font-family: Inter, "Segoe UI", Sans;
+    font-size: 11.5px;
+}
+.row-muted {
+    color: #9A9A9A;
+    font-family: Inter, "Segoe UI", Sans;
+    font-size: 10.5px;
+}
+button.ghost {
+    background-color: #2A2B31;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+    color: #EDEDED;
+    padding: 3px 9px;
+    font-family: Inter, "Segoe UI", Sans;
+    font-size: 10.5px;
+    min-height: 18px;
+}
+button.ghost:hover {
+    background-color: #383A42;
+    color: #FFFFFF;
+}
+button.icon {
+    background-color: transparent;
+    border: none;
+    border-radius: 6px;
+    color: #EDEDED;
+    padding: 2px 7px;
+    font-family: FontAwesome, Inter, Sans;
+    font-size: 14px;
+}
+button.icon:hover {
+    background-color: #34353C;
+}
+switch {
+    background-color: #3A3A3A;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+switch:checked {
+    background-color: #3B82F6;
+    border-color: #93C5FD;
+}
+switch slider {
+    background-color: #F3F3F3;
+    border-radius: 999px;
+}
+scale trough {
+    background-color: #2D2D2D;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+    min-height: 18px;
+}
+scale highlight {
+    background-color: #8AB4F8;
+    border-radius: 999px;
+}
+scale slider {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    border-radius: 999px;
+    min-width: 15px;
+    min-height: 15px;
+    margin: -3px;
+}
+separator {
+    background-color: rgba(255, 255, 255, 0.06);
+    min-height: 1px;
+}
+scrolledwindow, scrolledwindow viewport {
+    background-color: transparent;
+    border: none;
+}
+scrollbar slider {
+    background-color: rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+    min-width: 6px;
+}
+"""
+
+
+class QuickSettings:
+    def __init__(self) -> None:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk, GLib, Gtk
+
+        self.Gdk = Gdk
+        self.GLib = GLib
+        self.Gtk = Gtk
+        self.dialog_open = False
+        self.had_focus = False
+        self.volume_guard = False
+        self.brightness_guard = False
+
+        self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        self.window.set_decorated(False)
+        self.window.set_resizable(False)
+        self.window.set_keep_above(True)
+        self.window.stick()
+        self.window.set_skip_taskbar_hint(True)
+        self.window.set_skip_pager_hint(True)
+        self.window.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        self.window.set_app_paintable(True)
+        self.window.set_size_request(368, 575)
+        self.window.get_style_context().add_class("quick-popover")
+        self.window.connect("key-press-event", self.on_key)
+        self.window.connect("focus-in-event", self.on_focus_in)
+        self.window.connect("focus-out-event", self.on_focus_out)
+        self.window.connect("destroy", self.on_destroy)
+
+        screen = self.window.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual and screen.is_composited():
+            self.window.set_visual(visual)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.set_border_width(12)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_size_request(368, 575)
+        scroller.add(outer)
+        self.window.add(scroller)
+
+        self.syncing = False
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = Gtk.Label(label="Ajustes rápidos", xalign=0)
+        title.get_style_context().add_class("quick-title")
+        header.pack_start(title, True, True, 0)
+        gear = Gtk.Button(label="")
+        gear.get_style_context().add_class("icon")
+        gear.set_tooltip_text("Configuración de Winnux")
+        gear.connect("clicked", self.on_open_settings)
+        header.pack_end(gear, False, False, 0)
+        outer.pack_start(header, False, False, 0)
+
+        grid = Gtk.Grid(row_spacing=8, column_spacing=8, column_homogeneous=True, row_homogeneous=True)
+        self.tile_wifi = self.make_tile("", "Wi-Fi")
+        self.tile_bt = self.make_tile("", "Bluetooth")
+        self.tile_airplane = self.make_tile("", "Modo avión")
+        self.tile_dnd = self.make_tile("", "No molestar")
+        grid.attach(self.tile_wifi, 0, 0, 1, 1)
+        grid.attach(self.tile_bt, 1, 0, 1, 1)
+        grid.attach(self.tile_airplane, 0, 1, 1, 1)
+        grid.attach(self.tile_dnd, 1, 1, 1, 1)
+        outer.pack_start(grid, False, False, 0)
+        self.tile_wifi.connect("toggled", self.on_tile_wifi)
+        self.tile_bt.connect("toggled", self.on_tile_bt)
+        self.tile_airplane.connect("toggled", self.on_tile_airplane)
+        self.tile_dnd.connect("toggled", self.on_tile_dnd)
+
+        outer.pack_start(self.build_volume(), False, False, 0)
+        outer.pack_start(self.build_brightness(), False, False, 0)
+        outer.pack_start(self.build_wifi(), False, False, 0)
+        outer.pack_start(self.build_bluetooth(), False, False, 0)
+
+        self.refresh()
+        self.position()
+
+    def make_tile(self, icon: str, text: str):
+        Gtk = self.Gtk
+        button = Gtk.ToggleButton()
+        button.get_style_context().add_class("tile")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        box.set_valign(Gtk.Align.CENTER)
+        image = Gtk.Label(label=icon)
+        image.get_style_context().add_class("tile-icon")
+        label = Gtk.Label(label=text)
+        box.pack_start(image, False, False, 0)
+        box.pack_start(label, False, False, 0)
+        button.add(box)
+        return button
+
+    def on_open_settings(self, _button):
+        try:
+            subprocess.Popen(
+                ["winnux-settings"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError:
+            pass
+        self.window.destroy()
+
+    def set_tile(self, tile, active: bool) -> None:
+        self.syncing = True
+        tile.set_active(bool(active))
+        self.syncing = False
+
+    def section(self, title_text: str):
+        Gtk = self.Gtk
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.get_style_context().add_class("section")
+        label = Gtk.Label(label=title_text, xalign=0)
+        label.get_style_context().add_class("section-title")
+        box.pack_start(label, False, False, 0)
+        return box
+
+    def row(self):
+        Gtk = self.Gtk
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.set_valign(Gtk.Align.CENTER)
+        return row
+
+    def build_wifi(self):
+        Gtk = self.Gtk
+        box = self.section("Wi-Fi")
+        head = self.row()
+        self.wifi_label = Gtk.Label(label="Wi-Fi", xalign=0)
+        self.wifi_label.get_style_context().add_class("row-label")
+        self.wifi_label.set_ellipsize(3)
+        head.pack_start(self.wifi_label, True, True, 0)
+        box.pack_start(head, False, False, 0)
+
+        actions = self.row()
+        self.wifi_disconnect = Gtk.Button(label="Desconectar")
+        self.wifi_disconnect.get_style_context().add_class("ghost")
+        self.wifi_disconnect.connect("clicked", self.on_wifi_disconnect)
+        self.wifi_scan = Gtk.Button(label="Actualizar")
+        self.wifi_scan.get_style_context().add_class("ghost")
+        self.wifi_scan.connect("clicked", self.on_wifi_scan)
+        actions.pack_end(self.wifi_scan, False, False, 0)
+        actions.pack_end(self.wifi_disconnect, False, False, 0)
+        box.pack_start(actions, False, False, 0)
+
+        self.wifi_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        wifi_scroll = Gtk.ScrolledWindow()
+        wifi_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        wifi_scroll.set_size_request(-1, 72)
+        wifi_scroll.add(self.wifi_list)
+        box.pack_start(wifi_scroll, False, False, 0)
+        return box
+
+    def build_bluetooth(self):
+        Gtk = self.Gtk
+        box = self.section("Bluetooth")
+        head = self.row()
+        self.bt_label = Gtk.Label(label="Bluetooth", xalign=0)
+        self.bt_label.get_style_context().add_class("row-label")
+        head.pack_start(self.bt_label, True, True, 0)
+        box.pack_start(head, False, False, 0)
+
+        self.bt_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        bt_scroll = Gtk.ScrolledWindow()
+        bt_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        bt_scroll.set_size_request(-1, 46)
+        bt_scroll.add(self.bt_list)
+        box.pack_start(bt_scroll, False, False, 0)
+        return box
+
+    def build_volume(self):
+        Gtk = self.Gtk
+        box = self.section("Volumen")
+        row = self.row()
+        icon = Gtk.Label(label="")
+        icon.get_style_context().add_class("tile-icon")
+        row.pack_start(icon, False, False, 0)
+        self.vol_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.vol_scale.set_draw_value(False)
+        self.vol_scale.set_hexpand(True)
+        self.vol_scale.connect("value-changed", self.on_volume)
+        row.pack_start(self.vol_scale, True, True, 0)
+        self.mute_btn = Gtk.Button(label="Mudo")
+        self.mute_btn.get_style_context().add_class("ghost")
+        self.mute_btn.connect("clicked", self.on_mute)
+        row.pack_end(self.mute_btn, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        return box
+
+    def build_brightness(self):
+        Gtk = self.Gtk
+        box = self.section("Brillo")
+        row = self.row()
+        icon = Gtk.Label(label="")
+        icon.get_style_context().add_class("tile-icon")
+        row.pack_start(icon, False, False, 0)
+        self.bright_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 1)
+        self.bright_scale.set_draw_value(False)
+        self.bright_scale.set_hexpand(True)
+        self.bright_scale.connect("value-changed", self.on_brightness)
+        row.pack_start(self.bright_scale, True, True, 0)
+        box.pack_start(row, False, False, 0)
+        return box
+
+    def clear(self, container) -> None:
+        for child in container.get_children():
+            container.remove(child)
+
+    def refresh(self) -> None:
+        self.refresh_wifi()
+        self.refresh_bluetooth()
+        self.refresh_audio()
+
+    def refresh_wifi(self) -> None:
+        Gtk = self.Gtk
+        state = wifi_state()
+        self.tile_wifi.set_sensitive(state["available"])
+        self.set_tile(self.tile_wifi, state["enabled"])
+        self.wifi_disconnect.set_sensitive(bool(state["connected"]))
+        if not state["available"]:
+            self.wifi_label.set_text("Wi-Fi no disponible")
+        elif state["connected"]:
+            self.wifi_label.set_text(f"Conectado a {state['connected']}")
+        elif state["enabled"]:
+            self.wifi_label.set_text("Wi-Fi activado")
+        else:
+            self.wifi_label.set_text("Wi-Fi desactivado")
+
+        self.clear(self.wifi_list)
+        if state["enabled"]:
+            for network in wifi_networks()[:3]:
+                row = self.row()
+                name = Gtk.Label(label=network["ssid"], xalign=0)
+                name.get_style_context().add_class("row-label")
+                name.set_ellipsize(3)
+                detail = Gtk.Label(label=f"{network['signal']}%", xalign=0)
+                detail.get_style_context().add_class("row-muted")
+                row.pack_start(name, True, True, 0)
+                row.pack_end(detail, False, False, 0)
+                action = Gtk.Button(label="Conectar")
+                action.get_style_context().add_class("ghost")
+                action.connect("clicked", self.on_wifi_connect, network["ssid"])
+                row.pack_end(action, False, False, 0)
+                self.wifi_list.pack_start(row, False, False, 0)
+        self.wifi_list.show_all()
+
+    def refresh_bluetooth(self) -> None:
+        Gtk = self.Gtk
+        state = bt_state()
+        self.tile_bt.set_sensitive(state["available"])
+        self.set_tile(self.tile_bt, state["enabled"])
+        self.bt_label.set_text(
+            "Bluetooth activado" if state["enabled"] else "Bluetooth desactivado"
+        )
+        self.set_tile(self.tile_airplane, not self.tile_wifi.get_active() and not state["enabled"])
+        self.set_tile(self.tile_dnd, dnd_enabled())
+
+        self.clear(self.bt_list)
+        if state["enabled"]:
+            devices = bt_devices()
+            if not devices:
+                empty = Gtk.Label(label="Sin dispositivos emparejados", xalign=0)
+                empty.get_style_context().add_class("row-muted")
+                self.bt_list.pack_start(empty, False, False, 0)
+            for device in devices:
+                row = self.row()
+                name = Gtk.Label(label=device["name"], xalign=0)
+                name.get_style_context().add_class("row-label")
+                name.set_ellipsize(3)
+                row.pack_start(name, True, True, 0)
+                action = Gtk.Button(
+                    label="Desconectar" if device["connected"] else "Conectar"
+                )
+                action.get_style_context().add_class("ghost")
+                action.connect(
+                    "clicked",
+                    self.on_bt_action,
+                    device["mac"],
+                    device["connected"],
+                )
+                row.pack_end(action, False, False, 0)
+                self.bt_list.pack_start(row, False, False, 0)
+        self.bt_list.show_all()
+
+    def refresh_audio(self) -> None:
+        self.volume_guard = True
+        self.vol_scale.set_value(get_volume())
+        self.volume_guard = False
+        muted = get_mute()
+        self.mute_btn.set_label("Quitar mudo" if muted else "Mudo")
+        self.vol_scale.set_tooltip_text("Silenciado" if muted else "Volumen de salida")
+        self.brightness_guard = True
+        self.bright_scale.set_value(get_brightness())
+        self.brightness_guard = False
+
+    def on_tile_wifi(self, button):
+        if self.syncing:
+            return
+        wifi_set_enabled(button.get_active())
+        self.GLib.timeout_add(400, self.after_refresh)
+
+    def on_tile_bt(self, button):
+        if self.syncing:
+            return
+        bt_set_enabled(button.get_active())
+        self.GLib.timeout_add(500, self.after_refresh)
+
+    def on_tile_airplane(self, button):
+        if self.syncing:
+            return
+        airplane_set(button.get_active())
+        self.GLib.timeout_add(640, self.after_refresh)
+
+    def on_tile_dnd(self, button):
+        if self.syncing:
+            return
+        dnd_set(button.get_active())
+
+    def on_wifi_disconnect(self, _button):
+        wifi_disconnect()
+        self.GLib.timeout_add(400, self.after_refresh)
+
+    def on_wifi_scan(self, _button):
+        _run(["nmcli", "dev", "wifi", "rescan"])
+        self.GLib.timeout_add(900, self.after_refresh)
+
+    def on_wifi_connect(self, _button, ssid):
+        if not wifi_connect(ssid):
+            self.ask_password(ssid)
+        else:
+            self.GLib.timeout_add(640, self.after_refresh)
+
+    def ask_password(self, ssid: str) -> None:
+        Gtk = self.Gtk
+        dialog = Gtk.Dialog(title=f"Contraseña para {ssid}", transient_for=self.window)
+        dialog.set_modal(True)
+        dialog.add_buttons(
+            Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+            Gtk.STOCK_OK, Gtk.ResponseType.OK,
+        )
+        entry = Gtk.Entry()
+        entry.set_visibility(False)
+        entry.set_placeholder_text("Contraseña de la red")
+        entry.set_activates_default(True)
+        dialog.get_content_area().add(entry)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        dialog.show_all()
+        self.dialog_open = True
+        response = dialog.run()
+        password = entry.get_text()
+        dialog.destroy()
+        self.dialog_open = False
+        if response == Gtk.ResponseType.OK and password:
+            wifi_connect(ssid, password)
+            self.GLib.timeout_add(800, self.after_refresh)
+        self.window.present()
+
+    def on_bt_action(self, _button, mac, connected):
+        if connected:
+            bt_disconnect(mac)
+        else:
+            bt_connect(mac)
+        self.GLib.timeout_add(900, self.after_refresh)
+
+    def on_volume(self, scale):
+        if not self.volume_guard:
+            set_volume(int(scale.get_value()))
+
+    def on_mute(self, _button):
+        toggle_mute()
+        self.refresh_audio()
+
+    def on_brightness(self, scale):
+        if not self.brightness_guard:
+            set_brightness(int(scale.get_value()))
+
+    def after_refresh(self):
+        self.refresh()
+        return False
+
+    def on_key(self, _window, event):
+        if event.keyval == self.Gdk.KEY_Escape:
+            self.window.destroy()
+            return True
+        return False
+
+    def on_focus_in(self, *_args):
+        self.had_focus = True
+        return False
+
+    def on_focus_out(self, *_args):
+        if self.had_focus:
+            self.GLib.timeout_add(200, self.close_if_inactive)
+        return False
+
+    def close_if_inactive(self):
+        if self.had_focus and not self.dialog_open and not self.window.is_active():
+            self.window.destroy()
+        return False
+
+    def on_destroy(self, *_args):
+        try:
+            os.remove(PID_FILE)
+        except OSError:
+            pass
+        self.Gtk.main_quit()
+
+    def position(self) -> None:
+        display = self.Gdk.Display.get_default()
+        pointer = display.get_default_seat().get_pointer()
+        _screen, x, y = pointer.get_position()
+        monitor = display.get_primary_monitor() or display.get_monitor_at_point(x, y)
+        area = monitor.get_geometry()
+        width = min(368, max(280, area.width - 32))
+        height = min(575, max(280, area.height - 54))
+        self.window.set_size_request(width, height)
+        alloc_w = self.window.get_allocated_width()
+        alloc_h = self.window.get_allocated_height()
+        real_w = alloc_w if alloc_w > 10 else width
+        real_h = alloc_h if alloc_h > 10 else height
+        margin_r = max(16, int(area.width * 0.02))
+        target_x = area.x + area.width - real_w - margin_r
+        target_y = max(area.y + 12, area.y + area.height - real_h - 46)
+        self.window.move(target_x, target_y)
+
+    def run(self) -> None:
+        self.window.show_all()
+        self.GLib.idle_add(self.reposition)
+        self.window.present()
+        self.window.get_window().focus(self.Gdk.CURRENT_TIME)
+        self.Gtk.main()
+
+    def reposition(self):
+        self.position()
+        return False
+
+
+def single_instance() -> bool:
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE, "r", encoding="utf-8") as fh:
+                old_pid = int(fh.read().strip())
+            os.kill(old_pid, signal.SIGTERM)
+            return True
+        except (OSError, ValueError):
+            pass
+    try:
+        with open(PID_FILE, "w", encoding="utf-8") as fh:
+            fh.write(str(os.getpid()))
+    except OSError:
+        pass
+    return False
+
+
+def main() -> int:
+    if single_instance():
+        return 0
+    try:
+        QuickSettings().run()
+    finally:
+        try:
+            os.remove(PID_FILE)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -168,9 +168,7 @@ class VolumeSlider(Gtk.Window):
         _, x, y = pointer.get_position()
         monitor = display.get_monitor_at_point(x, y)
         geom = monitor.get_workarea()
-        bar = os.path.expanduser("~/.config/winnux/polybar/config.ini")
-        bottom = os.path.isfile(bar) and "bottom = true" in open(bar, encoding="utf-8").read()
-        y = geom.y + geom.height - 68 if bottom else geom.y + 12
+        y = geom.y + geom.height - 68
         self.move(geom.x + geom.width - 312, y)
         self.show_all()
         self.present()

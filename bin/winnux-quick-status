@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Estado unificado de Wi-Fi, volumen y batería (genmon y polybar).
+set -u
+
+wifi_icon=$''
+eth_icon=$''
+off_icon=$''
+vol_icon=$''
+mute_icon=$''
+bat_icon=$''
+plug_icon=$''
+
+wifi_text=""
+wifi_tip="Wi-Fi no disponible"
+if command -v nmcli >/dev/null 2>&1; then
+    dev_out=$(LC_ALL=C nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null)
+    ssid=$(printf '%s\n' "$dev_out" | awk -F: '$1=="wifi" && $2=="connected"{print $3; exit}')
+    if [ -n "$ssid" ]; then
+        wifi_text="${wifi_icon}"
+        wifi_tip="Wi-Fi: ${ssid}"
+    elif printf '%s\n' "$dev_out" | awk -F: '($1=="ethernet" || $1=="usb") && $2=="connected"{found=1} END{exit !found}'; then
+        wifi_text="${eth_icon}"
+        wifi_tip="Red por cable"
+    elif [ "$(LC_ALL=C nmcli radio wifi 2>/dev/null)" = "enabled" ]; then
+        wifi_text="${wifi_icon}"
+        wifi_tip="Wi-Fi activado, sin conexión"
+    else
+        wifi_text="${off_icon}"
+        wifi_tip="Wi-Fi desactivado"
+    fi
+fi
+
+vol_text=""
+vol_tip="Volumen no disponible"
+if command -v pactl >/dev/null 2>&1; then
+    muted=$(pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{print $2}')
+    vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | grep -oE '[0-9]+%' | head -n 1)
+    if [ "$muted" = "yes" ]; then
+        vol_text="${mute_icon}"
+        vol_tip="Volumen silenciado"
+    elif [ -n "$vol" ]; then
+        vol_text="${vol_icon} ${vol}"
+        vol_tip="Volumen: ${vol}"
+    fi
+fi
+
+bat_text=""
+bat_tip=""
+bat_dir=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -n 1)
+if [ -n "$bat_dir" ]; then
+    cap=$(cat "${bat_dir}/capacity" 2>/dev/null)
+    status=$(cat "${bat_dir}/status" 2>/dev/null)
+    if [ -n "$cap" ]; then
+        if [ "$status" = "Charging" ] || [ "$status" = "Full" ]; then
+            bat_text="${plug_icon} ${cap}%"
+        else
+            bat_text="${bat_icon} ${cap}%"
+        fi
+        bat_tip="Batería: ${cap}% (${status:-desconocido})"
+    fi
+fi
+
+parts=()
+[ -n "$wifi_text" ] && parts+=("$wifi_text")
+[ -n "$vol_text" ] && parts+=("$vol_text")
+[ -n "$bat_text" ] && parts+=("$bat_text")
+
+if [ "${1:-}" = "--polybar" ]; then
+    txt=""
+    for part in "${parts[@]}"; do
+        [ -n "$txt" ] && txt+="   "
+        txt+="$part"
+    done
+    printf '%s\n' "${txt:-Ajustes}"
+    exit 0
+fi
+
+txt=""
+for part in "${parts[@]}"; do
+    [ -n "$txt" ] && txt+="   "
+    txt+="$part"
+done
+[ -z "$txt" ] && txt="Ajustes"
+
+tool="${wifi_tip}  ·  ${vol_tip}"
+[ -n "$bat_tip" ] && tool+="  ·  ${bat_tip}"
+
+printf '<txt>%s</txt><tool>%s</tool><click>winnux-quick-settings</click>\n' "$txt" "$tool"

@@ -2,15 +2,57 @@
 # Winnux - Lanzador gráfico de doble clic para ejecutables de Windows (.exe/.msi/.bat/.lnk)
 # Genera un diagnóstico independiente por cada intento.
 
+DXVK_RELEASE="${XDG_DATA_HOME:-$HOME/.local/share}/winnux/dxvk"
+
+dxvk_source() {
+    local bits dll native
+    local portable=1 packaged=1
+    command -v dxvk-setup >/dev/null 2>&1 || packaged=0
+    for bits in 32 64; do
+        for dll in d3d8 d3d9 d3d10core d3d11 dxgi; do
+            native="$DXVK_RELEASE/x$bits/$dll.dll"
+            [ -f "$native" ] && [ -r "$native" ] || portable=0
+            if [ "$dll" != d3d8 ]; then
+                native="/usr/lib/dxvk/wine$bits/$dll.dll.so"
+                [ -f "$native" ] && [ -r "$native" ] || packaged=0
+            fi
+        done
+    done
+    if [ "$portable" -eq 1 ]; then
+        printf 'portable\n'
+    elif [ "$packaged" -eq 1 ]; then
+        printf 'package\n'
+    else
+        return 1
+    fi
+}
+
+if [ "${1:-}" = --check-dxvk ]; then
+    dxvk_source
+    exit $?
+fi
+
 RECONFIGURE=0
 FORCE_WINE=0
-GPU_PREFERENCE=auto
+FORCE_WINED3D=0
+GPU_OVERRIDE=""
+CAPTURE_MOTOR=""
+CAPTURE_DIR=""
+CAPTURE_AUTO=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --reconfigure|-r) RECONFIGURE=1 ;;
         --wine) FORCE_WINE=1 ;;
-        --dedicated) GPU_PREFERENCE=dedicated ;;
-        --nvidia) GPU_PREFERENCE=nvidia ;;
+        --wined3d) FORCE_WINE=1; FORCE_WINED3D=1 ;;
+        --dedicated) GPU_OVERRIDE=dedicated ;;
+        --nvidia) GPU_OVERRIDE=nvidia ;;
+        --capture-fps|--capture-fps-auto)
+            [ "$#" -ge 3 ] || exit 2
+            [ "$1" != --capture-fps-auto ] || CAPTURE_AUTO=1
+            CAPTURE_MOTOR="$2"
+            CAPTURE_DIR="$3"
+            shift 2
+            ;;
         --) shift; break ;;
         *) break ;;
     esac
@@ -30,9 +72,21 @@ fi
 [ -e "$TARGET" ] && TARGET="$(realpath "$TARGET" 2>/dev/null || echo "$TARGET")"
 [ -e "$TARGET" ] || exit 1
 
+if [ -n "$CAPTURE_MOTOR" ]; then
+    case "$CAPTURE_MOTOR" in dxvk|wined3d) ;; *) exit 2 ;; esac
+    command -v mangohud >/dev/null 2>&1 || exit 127
+    [ -d "$CAPTURE_DIR" ] || exit 2
+    CAPTURE_DIR="$(realpath -- "$CAPTURE_DIR")" || exit 2
+    printf 'toggle_logging=Shift_L+F2\nlog_duration=20\nlog_interval=0\noutput_folder=%s\npermit_upload=0\nfps\nframetime\n' \
+        "$CAPTURE_DIR" > "$CAPTURE_DIR/mangohud.conf" || exit 1
+    if [ "$CAPTURE_AUTO" -eq 1 ]; then
+        printf 'autostart_log=1\n' >> "$CAPTURE_DIR/mangohud.conf" || exit 1
+    fi
+fi
+
 APP_NAME="$(basename "$TARGET")"
 LOG_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/winnux/windows"
-mkdir -p "$LOG_DIR" || exit 1
+mkdir -p "$LOG_DIR" 2>/dev/null || true
 RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winnux-run.XXXXXXXX")" || exit 1
 SPLASH_PID=""
 cleanup() {
@@ -71,8 +125,8 @@ done
 
 get_saved_app_meta() {
     local db="${HOME}/.local/share/winnux/winapps.db"
-    [ -f "$db" ] || { echo "win10|programa"; return; }
-    python3 - "$db" "$TARGET" <<'PY' 2>/dev/null || echo "win10|programa"
+    [ -f "$db" ] || { echo "win10|programa|auto|auto|auto|auto|off"; return; }
+    python3 - "$db" "$TARGET" <<'PY' 2>/dev/null || echo "win10|programa|auto|auto|auto|auto|off"
 import os, sys
 db_path, target = sys.argv[1], os.path.realpath(sys.argv[2])
 with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -83,13 +137,126 @@ with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
             if p and os.path.realpath(p) == target:
                 wv = parts[3].strip() or "win10"
                 cat = parts[5].strip() if len(parts) >= 6 and parts[5].strip() else "programa"
-                print(f"{wv}|{cat}")
+                renderer = parts[6].strip() if len(parts) >= 7 else "auto"
+                if renderer not in ("wine", "wined3d", "wined3d-dxvk", "dxvk", "wine-d3d12"):
+                    renderer = "auto"
+                gpu = "dedicated" if len(parts) >= 8 and parts[7].strip() == "dedicated" else "auto"
+                vsync = "off" if len(parts) >= 9 and parts[8].strip() == "off" else "auto"
+                fps = parts[9].strip() if len(parts) >= 10 else "auto"
+                if fps not in ("30", "45", "60", "90", "110", "120"):
+                    fps = "auto"
+                hud = "on" if len(parts) >= 11 and parts[10].strip() == "on" else "off"
+                print(f"{wv}|{cat}|{renderer}|{gpu}|{vsync}|{fps}|{hud}")
                 sys.exit(0)
-print("win10|programa")
+print("win10|programa|auto|auto|auto|auto|off")
 PY
 }
 
-if [ -n "$REG_BIN" ]; then
+dxvk_prefix_ready() {
+    local dll
+    for dll in d3d9 d3d10core d3d11 dxgi; do
+        [ "$WINEPREFIX/drive_c/windows/system32/$dll.dll" -ef "/usr/lib/dxvk/wine64/$dll.dll.so" ] &&
+        [ "$WINEPREFIX/drive_c/windows/syswow64/$dll.dll" -ef "/usr/lib/dxvk/wine32/$dll.dll.so" ] ||
+            return 1
+    done
+}
+
+prepare_dxvk_prefix() (
+    local release="$DXVK_RELEASE" source
+    local bits dll directory path native
+    if ! source="$(dxvk_source)"; then
+        printf 'DXVK requiere dxvk-setup con ambas arquitecturas o una distribución completa en %s.\n' "$release"
+        return 1
+    fi
+    if [ "$source" = portable ]; then
+        mkdir -p -- "$WINEPREFIX" && exec 9>"$WINEPREFIX/.winnux-dxvk.lock" && flock -x 9 || return 1
+        if [ ! -d "$WINEPREFIX/drive_c/windows/syswow64" ]; then
+            WINEARCH=win64 WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder.exe=d' wineboot -u 9>&- || return 1
+        fi
+        for bits in 32 64; do
+            directory=system32
+            [ "$bits" = 32 ] && directory=syswow64
+            for dll in d3d8 d3d9 d3d10core d3d11 dxgi; do
+                path="$WINEPREFIX/drive_c/windows/$directory/$dll.dll"
+                native="$release/x$bits/$dll.dll"
+                [ "$path" -ef "$native" ] && continue
+                if [ -e "$path" ] && [ ! -e "$path.old" ] && [ ! -L "$path.old" ]; then
+                    cp -aT -- "$path" "$path.old" || return 1
+                fi
+                ln -sfnT -- "$native" "$path" || return 1
+            done
+        done
+        printf 'DXVK preparado desde %s.\n' "$release"
+        return 0
+    fi
+    mkdir -p -- "$WINEPREFIX" && exec 9>"$WINEPREFIX/.winnux-dxvk.lock" && flock -x 9 || return 1
+    # dxvk-setup moves the Wine DLL aside before creating the DXVK link.
+    # When interrupted between those operations, it skips the DLL on retry.
+    for bits in 32 64; do
+        directory=system32
+        [ "$bits" = 32 ] && directory=syswow64
+        for dll in d3d8 d3d9 d3d10core d3d11 dxgi; do
+            path="$WINEPREFIX/drive_c/windows/$directory/$dll.dll"
+            native="/usr/lib/dxvk/wine$bits/$dll.dll.so"
+            if { { [ ! -e "$path" ] && [ ! -L "$path" ]; } ||
+                 [ "$(readlink -- "$path")" = "$release/x$bits/$dll.dll" ]; } &&
+               [ -f "$path.old" ] && [ -r "$native" ]; then
+                ln -sfnT -- "$native" "$path" || return 1
+                printf 'Recuperada biblioteca DXVK de %s bits: %s.dll\n' "$bits" "$dll"
+            fi
+        done
+    done
+    if ! dxvk_prefix_ready; then
+        printf 'Preparando el prefijo separado de DXVK.\n'
+        WINEARCH=win64 WINEDLLOVERRIDES='mscoree,mshtml,winemenubuilder.exe=d' \
+            dxvk-setup install --yes 9>&- && dxvk_prefix_ready || return 1
+    fi
+    # Restore Wine frontends where dxvk-setup linked to a DLL that DXVK does not ship.
+    for bits in 32 64; do
+        directory=system32
+        [ "$bits" = 32 ] && directory=syswow64
+        # Debian packages DXVK's Direct3D 8 library but omits it from dxvk-setup.
+        path="$WINEPREFIX/drive_c/windows/$directory/d3d8.dll"
+        native="/usr/lib/dxvk/wine$bits/d3d8.dll.so"
+        if [ -r "$native" ] && [ -f "$path" ] && [ ! -L "$path" ] &&
+           [ ! -e "$path.old" ] && [ ! -L "$path.old" ]; then
+            mv -T -- "$path" "$path.old" &&
+                ln -s -- "$native" "$path" || return 1
+            printf 'Preparada biblioteca DXVK de %s bits: d3d8.dll\n' "$bits"
+        fi
+        for dll in d3d10 d3d10_1; do
+            path="$WINEPREFIX/drive_c/windows/$directory/$dll.dll"
+            if [ -L "$path" ] && [ ! -e "$path" ] &&
+               [ "$(readlink "$path")" = "/usr/lib/dxvk/wine$bits/$dll.dll.so" ] &&
+               [ -f "$path.old" ]; then
+                mv -fT -- "$path.old" "$path" || return 1
+            fi
+        done
+    done
+)
+
+run_windows_batch() {
+    local argument target_windows command
+    for argument in "$TARGET" "${APP_ARGS[@]}"; do
+        case "$argument" in
+            *\"*|*$'\r'*|*$'\n'*)
+                printf 'CMD no admite comillas dobles ni saltos de línea en esta ruta o argumento.\n'
+                return 2
+                ;;
+        esac
+    done
+    target_windows="$(winepath -w "$TARGET")" || return 1
+    [ -n "$target_windows" ] || return 1
+
+    # Expand the quoted command once inside CMD, after Wine converts its Unix argv.
+    command="\"$target_windows\""
+    for argument in "${APP_ARGS[@]}"; do
+        command+=" \"$argument\""
+    done
+    WINNUX_BATCH_COMMAND="$command" "${RUN_WRAPPER[@]}" wine cmd /d /v:off /c '%WINNUX_BATCH_COMMAND%'
+}
+
+if [ -n "$REG_BIN" ] && [ -z "$CAPTURE_MOTOR" ]; then
     if [ "$RECONFIGURE" -eq 1 ]; then
         "$REG_BIN" --reconfigure "$TARGET"
     else
@@ -98,17 +265,50 @@ if [ -n "$REG_BIN" ]; then
     [ $? -eq 2 ] && exit 0
 fi
 
+DEFAULT_WINE_DIR="${WINEPREFIX:-${HOME}/.local/share/winnux/wineprefix}"
+DEFAULT_WINE_DRIVE="$(realpath -m -- "$DEFAULT_WINE_DIR/drive_c")"
+DXVK_WINE_DIR="${HOME}/.local/share/winnux/wineprefix-dxvk"
+DXVK_DRIVE="$(realpath -m -- "$DXVK_WINE_DIR/drive_c")"
 while true; do
+    IFS='|' read -r SAVED_WINVER SAVED_CAT SAVED_RENDERER SAVED_GPU SAVED_VSYNC SAVED_FPS SAVED_HUD < <(get_saved_app_meta)
+    if [ -n "$CAPTURE_MOTOR" ]; then
+        SAVED_CAT=juego
+        SAVED_RENDERER=dxvk
+        [ "$CAPTURE_MOTOR" = wined3d ] && FORCE_WINED3D=1
+    fi
+    GPU_PREFERENCE="${GPU_OVERRIDE:-$SAVED_GPU}"
+    if [ "$SAVED_CAT" = juego ] && [ "$SAVED_FPS" = auto ]; then
+        SAVED_FPS=110
+    fi
+    USE_WINE="$FORCE_WINE"
+    USE_WINED3D="$FORCE_WINED3D"
+    if [ "$SAVED_RENDERER" = wine-d3d12 ] || [ "$SAVED_RENDERER" = wine ]; then
+        USE_WINE=1
+    fi
+    if [ "$SAVED_RENDERER" = wined3d ] || [ "$SAVED_RENDERER" = wined3d-dxvk ]; then
+        USE_WINE=1
+        USE_WINED3D=1
+    fi
     export VESSEL_SESSION_ID="winnux_$$_$(date +%s)"
     SPLASH_STOP="$RUNTIME_DIR/stop"
     OPENED_FLAG="$RUNTIME_DIR/opened"
     rm -f -- "$SPLASH_STOP" "$OPENED_FLAG"
-    LOG_FILE="$(mktemp "$LOG_DIR/ejecucion.XXXXXXXX.log")" || exit 1
-    printf 'Archivo: %s\nFecha: %s\n' "$TARGET" "$(date -Is)" > "$LOG_FILE"
+    if ! LOG_FILE="$(mktemp "$LOG_DIR/ejecucion.XXXXXXXX.log" 2>/dev/null)" ||
+       ! { printf 'Archivo: %s\nFecha: %s\n' "$TARGET" "$(date -Is)" > "$LOG_FILE"; } 2>/dev/null; then
+        printf 'Winnux: no se pudo guardar el diagnóstico de lanzamiento.\n' >&2
+        LOG_FILE=/dev/null
+    fi
 
-    WINE_DIR="${WINEPREFIX:-${HOME}/.local/share/winnux/wineprefix}"
+    WINE_DIR="$DEFAULT_WINE_DIR"
+    if [[ "$TARGET" == "$DXVK_DRIVE/"* ]] || [ "$SAVED_RENDERER" = dxvk ] || [ "$SAVED_RENDERER" = wined3d-dxvk ]; then
+        USE_WINE=1
+        WINE_DIR="$DXVK_WINE_DIR"
+        [ "$SAVED_RENDERER" = auto ] && SAVED_RENDERER=dxvk
+    elif [[ "$TARGET" == "$DEFAULT_WINE_DRIVE/"* ]]; then
+        USE_WINE=1
+    fi
     SPLASH_STATUS=""
-    if { [ -z "$VESSEL_BIN" ] || [ "$FORCE_WINE" -eq 1 ]; } &&
+    if { [ -z "$VESSEL_BIN" ] || [ "$USE_WINE" -eq 1 ]; } &&
        command -v wine >/dev/null 2>&1 && [ ! -s "$WINE_DIR/system.reg" ]; then
         SPLASH_STATUS="Preparando Wine por primera vez…"
         printf '%s\n' "$SPLASH_STATUS" >> "$LOG_FILE"
@@ -133,29 +333,92 @@ while true; do
     elif [ "$GPU_PREFERENCE" != auto ]; then
         printf 'Preferencia gráfica: automática (sin GPU alternativa detectada)\n' >> "$LOG_FILE"
     fi
+    DXVK_OPTIONS="${DXVK_CONFIG:-}"
+    if [ "$SAVED_VSYNC" = off ]; then
+        GPU_WRAPPER+=(env vblank_mode=0 __GL_SYNC_TO_VBLANK=0)
+        DXVK_OPTIONS="${DXVK_OPTIONS:+${DXVK_OPTIONS}; }dxgi.syncInterval = 0; d3d9.presentInterval = 0"
+        printf 'VSync desactivado por perfil para OpenGL y DXVK.\n' >> "$LOG_FILE"
+    fi
+    MANGOHUD_FPS_LIMIT=""
+    PLAY_CAPTURE=""
+    if [ -n "$CAPTURE_MOTOR" ]; then
+        GPU_WRAPPER+=(env -u DXVK_FRAME_RATE)
+        DXVK_OPTIONS="${DXVK_OPTIONS:+${DXVK_OPTIONS}; }dxgi.maxFrameRate = -1; d3d9.maxFrameRate = -1"
+        printf 'Comparación de motores: límite de FPS de DXVK desactivado durante la medición.\n' >> "$LOG_FILE"
+    elif [ "$SAVED_FPS" != auto ]; then
+        if [ "$USE_WINED3D" -eq 1 ] || [ "$SAVED_RENDERER" = wine-d3d12 ] || [ "$SAVED_RENDERER" = wine ]; then
+            MANGOHUD_FPS_LIMIT="$SAVED_FPS"
+        else
+            GPU_WRAPPER+=(env "DXVK_FRAME_RATE=$SAVED_FPS")
+            printf 'Límite solicitado a DXVK: %s FPS.\n' "$SAVED_FPS" >> "$LOG_FILE"
+        fi
+    fi
+    if [ -n "$DXVK_OPTIONS" ]; then
+        GPU_WRAPPER+=(env "DXVK_CONFIG=$DXVK_OPTIONS")
+    fi
+    if [ -z "$CAPTURE_MOTOR" ] && { [ "$SAVED_HUD" = on ] || [ -n "$MANGOHUD_FPS_LIMIT" ]; }; then
+        if command -v mangohud >/dev/null 2>&1; then
+            MANGOHUD_OPTIONS=no_display
+            if [ "$SAVED_HUD" = on ]; then
+                MANGOHUD_OPTIONS=fps,frametime,position=top-left
+                printf 'Contador de FPS solicitado con MangoHud.\n' >> "$LOG_FILE"
+            fi
+            if [ -n "$MANGOHUD_FPS_LIMIT" ]; then
+                MANGOHUD_OPTIONS+=",fps_limit=$MANGOHUD_FPS_LIMIT"
+                printf 'Límite solicitado mediante MangoHud: %s FPS.\n' "$MANGOHUD_FPS_LIMIT" >> "$LOG_FILE"
+            fi
+            if [ "$SAVED_CAT" = juego ] && [[ "${TARGET,,}" == *.exe ]] &&
+               [[ "$RUNTIME_DIR" != *[,$'\n']* ]] && [ -n "$(find_bin winnux-frametimes)" ]; then
+                PLAY_CAPTURE=$(mktemp -d "$RUNTIME_DIR/play.XXXXXX") || PLAY_CAPTURE=""
+            fi
+            if [ -n "$PLAY_CAPTURE" ] && {
+                # MangoHud 0.7.2 needs HUD updates enabled to start logging.
+                capture_options="${MANGOHUD_OPTIONS/#no_display/fps,alpha=0,background_alpha=0}"
+                printf '%s\n' "${capture_options//,/$'\n'}"
+                printf 'autostart_log=1\nlog_duration=20\nlog_interval=0\npermit_upload=0\noutput_folder=%s\n' "$PLAY_CAPTURE"
+            } > "$PLAY_CAPTURE/mangohud.conf"; then
+                GPU_WRAPPER+=(env -u MANGOHUD_CONFIG "MANGOHUD_CONFIGFILE=$PLAY_CAPTURE/mangohud.conf" mangohud --dlsym)
+            else
+                GPU_WRAPPER+=(env "MANGOHUD_CONFIG=$MANGOHUD_OPTIONS" mangohud --dlsym)
+            fi
+        else
+            printf 'MangoHud no está instalado. Se omiten sus ajustes de FPS.\n' >> "$LOG_FILE"
+        fi
+    fi
+    if [ ! -w . ] && [ -z "${DXVK_STATE_CACHE_PATH:-}" ] &&
+       { [ "$SAVED_CAT" = juego ] || [ "$SAVED_RENDERER" = dxvk ]; }; then
+        cache_key="$(printf '%s' "$TARGET" | sha256sum)"
+        cache_dir="$LOG_DIR/dxvk-state/${cache_key%% *}"
+        if mkdir -p -- "$cache_dir" 2>/dev/null && [ -w "$cache_dir" ]; then
+            GPU_WRAPPER+=(env "DXVK_STATE_CACHE_PATH=$cache_dir")
+            printf 'Directorio de caché de DXVK: %s\n' "$cache_dir" >> "$LOG_FILE"
+        fi
+    fi
 
-    if [ -n "$VESSEL_BIN" ] && [ "$FORCE_WINE" -eq 0 ]; then
+    if [ -n "$VESSEL_BIN" ] && [ "$USE_WINE" -eq 0 ]; then
         printf 'Motor: %s\n' "$VESSEL_BIN" >> "$LOG_FILE"
-        "${GPU_WRAPPER[@]}" "$VESSEL_BIN" run "$TARGET" >>"$LOG_FILE" 2>&1
+        "${GPU_WRAPPER[@]}" "$VESSEL_BIN" run "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1
         RC=$?
     elif ! command -v wine >/dev/null 2>&1; then
         printf 'Motor: Wine\nWine no está disponible en PATH.\n' >> "$LOG_FILE"
         FAILURE="WIN-MISSING-WINE"
         RC=127
+    elif [ "$SAVED_RENDERER" = dxvk ] && [ "$USE_WINED3D" -eq 0 ] &&
+         ! WINEPREFIX="$WINE_DIR" prepare_dxvk_prefix >>"$LOG_FILE" 2>&1; then
+        printf 'No se pudo preparar DXVK. Revisa los paquetes o elige otro motor.\n' >> "$LOG_FILE"
+        FAILURE="WIN-DXVK-SETUP"
+        RC=1
     else
         export WINEPREFIX="$WINE_DIR"
         export WINEDEBUG="${WINEDEBUG:--all,err+all}"
         export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d}"
         mkdir -p "$WINEPREFIX" || exit 1
 
-        META="$(get_saved_app_meta)"
-        SAVED_WINVER="${META%%|*}"
-        SAVED_CAT="${META#*|}"
         extension="${TARGET##*.}"
         extension="${extension,,}"
         printf 'Motor: Wine\nPrefijo: %s\nPerfil: %s\n' "$WINEPREFIX" "$SAVED_CAT" >> "$LOG_FILE"
         if [ "$extension" = exe ] && [[ "$APP_NAME" != *\\* ]]; then
-            case "$SAVED_WINVER" in win10|win7|winxp) ;; *) SAVED_WINVER=win10 ;; esac
+            case "$SAVED_WINVER" in win11|win10|win7|winxp) ;; *) SAVED_WINVER=win10 ;; esac
             printf 'Versión por ejecutable: %s\n' "$SAVED_WINVER" >> "$LOG_FILE"
             wine reg add "HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\$APP_NAME" \
                 /v Version /t REG_SZ /d "$SAVED_WINVER" /f >>"$LOG_FILE" 2>&1 ||
@@ -163,24 +426,51 @@ while true; do
         fi
 
         RUN_WRAPPER=("${GPU_WRAPPER[@]}")
-        if [ "$SAVED_CAT" = "juego" ] && command -v gamemoderun >/dev/null 2>&1; then
-            RUN_WRAPPER+=("gamemoderun")
-        fi
-        if command -v ionice >/dev/null 2>&1 && ionice -c 2 -n 0 true >/dev/null 2>&1; then
-            RUN_WRAPPER+=("ionice" "-c" "2" "-n" "0")
+        if [ "$USE_WINED3D" -eq 1 ]; then
+            RUN_WRAPPER+=(env "WINEDLLOVERRIDES=${WINEDLLOVERRIDES};d3d8,d3d9,d3d10,d3d10_1,d3d10core,d3d11,dxgi=b")
+            printf 'Motor gráfico solicitado: WineD3D (Direct3D 8–11)\n' >> "$LOG_FILE"
+        elif [ "$SAVED_RENDERER" = wine-d3d12 ]; then
+            RUN_WRAPPER+=(env "WINEDLLOVERRIDES=${WINEDLLOVERRIDES};d3d12,d3d12core,dxgi=b")
+            printf 'Motor gráfico solicitado: Direct3D 12 de Wine (vkd3d)\n' >> "$LOG_FILE"
+        elif [ "$SAVED_RENDERER" = dxvk ]; then
+            # Debian's setup may register native d3d10 frontends that DXVK does not ship.
+            RUN_WRAPPER+=(env "WINEDLLOVERRIDES=${WINEDLLOVERRIDES};d3d8=n,b;d3d10,d3d10_1=b;d3d9,d3d10core,d3d11,dxgi=n")
+            printf 'Motor gráfico solicitado: DXVK (Direct3D 8–11)\n' >> "$LOG_FILE"
         fi
 
+        if [ "$SAVED_CAT" = "juego" ] && command -v gamemoderun >/dev/null 2>&1; then
+            RUN_WRAPPER+=(gamemoderun)
+            printf 'Rendimiento: GameMode solicitado.\n' >> "$LOG_FILE"
+        elif [ "$SAVED_CAT" = juego ] && command -v ionice >/dev/null 2>&1 &&
+             ionice -c 2 -n 0 true >/dev/null 2>&1; then
+            RUN_WRAPPER+=("ionice" "-c" "2" "-n" "0")
+            printf 'Rendimiento: prioridad de E/S solicitada para el juego.\n' >> "$LOG_FILE"
+        fi
+
+        if [ -n "$CAPTURE_MOTOR" ]; then
+            RUN_WRAPPER+=(env -u MANGOHUD_CONFIG "MANGOHUD_CONFIGFILE=$CAPTURE_DIR/mangohud.conf" mangohud --dlsym)
+        fi
         printf 'Iniciando archivo con Wine.\n' >> "$LOG_FILE"
         case "$extension" in
-            msi) "${RUN_WRAPPER[@]}" wine msiexec /i "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            bat|cmd) "${RUN_WRAPPER[@]}" wine cmd /c "$TARGET" >>"$LOG_FILE" 2>&1 ;;
-            lnk) "${RUN_WRAPPER[@]}" wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1 ;;
+            msi) "${RUN_WRAPPER[@]}" wine msiexec /i "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1 ;;
+            bat|cmd) run_windows_batch >>"$LOG_FILE" 2>&1 ;;
+            lnk)
+                printf 'El código corresponde a la apertura del acceso directo mediante Wine Start.\n' >> "$LOG_FILE"
+                "${RUN_WRAPPER[@]}" wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1
+                ;;
             *) "${RUN_WRAPPER[@]}" wine "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1 ;;
         esac
         RC=$?
     fi
 
     printf 'Código de salida: %s\nDuración del lanzamiento: %s s\n' "$RC" "$((SECONDS - START_SECONDS))" >> "$LOG_FILE"
+    if [ -n "$PLAY_CAPTURE" ]; then
+        if [ "$RC" -eq 0 ]; then
+            "$(find_bin winnux-frametimes)" --record-session "$PLAY_CAPTURE" "$TARGET" "$SAVED_RENDERER" >>"$LOG_FILE" 2>&1
+        fi
+        rm -f -- "$PLAY_CAPTURE/mangohud.conf" "$PLAY_CAPTURE/"*.csv
+        rmdir -- "$PLAY_CAPTURE" 2>/dev/null || true
+    fi
 
     touch "$SPLASH_STOP" 2>/dev/null || true
     [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null || true
@@ -190,21 +480,29 @@ while true; do
     rm -f "$SPLASH_STOP" "$OPENED_FLAG" 2>/dev/null || true
 
     ERR_CODE=""
-    if [ "$WIN_OPENED" -eq 0 ]; then
-        if [ "$RC" -ne 0 ]; then
-            ERR_CODE="${FAILURE:-WIN-ERR-${RC}}"
+    if [ "$WIN_OPENED" -eq 0 ] && [ "$RC" -ne 0 ]; then
+        ERR_CODE="${FAILURE:-WIN-ERR-${RC}}"
+        if [ -z "$FAILURE" ] && grep -Eq 'err:module:import_dll Library .+ not found' "$LOG_FILE"; then
+            ERR_CODE=WIN-MISSING-DLL
+        elif [ -z "$FAILURE" ] && [ "$SAVED_RENDERER" = wine-d3d12 ]; then
+            ERR_CODE=WIN-D3D12-START
         fi
     fi
 
-    if [ -n "$ERR_CODE" ] && [ -n "$REG_BIN" ] && [ -n "${DISPLAY:-}" ]; then
+    if [ -n "$ERR_CODE" ] && [ -n "$REG_BIN" ] && [ -n "${DISPLAY:-}" ] && [ -z "$CAPTURE_MOTOR" ]; then
         options=(--reconfigure --error-code "$ERR_CODE" --log-file "$LOG_FILE")
-        if [ -n "$VESSEL_BIN" ] && [ "$FORCE_WINE" -eq 0 ] && command -v wine >/dev/null 2>&1; then
+        if [ -n "$VESSEL_BIN" ] && [ "$USE_WINE" -eq 0 ] && command -v wine >/dev/null 2>&1; then
             options+=(--offer-wine)
+        elif [ "$USE_WINED3D" -eq 0 ] && [ "$SAVED_RENDERER" != wine-d3d12 ] && [ -z "$FAILURE" ] &&
+             command -v wine >/dev/null 2>&1 &&
+             [[ "${TARGET,,}" == *.exe || "${TARGET,,}" == *.lnk ]]; then
+            options+=(--offer-wined3d)
         fi
-        "$REG_BIN" "${options[@]}" "$TARGET"
+        "$REG_BIN" "$TARGET" "${options[@]}"
         case "$?" in
             0) continue ;;
             3) FORCE_WINE=1; continue ;;
+            4) FORCE_WINE=1; FORCE_WINED3D=1; continue ;;
         esac
     fi
     break

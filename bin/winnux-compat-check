@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Catálogo de perfiles verificados y diagnóstico de compatibilidad para Winnux."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+DEFAULT_PROFILE_PATHS = (
+    os.path.expanduser("~/.config/winnux/winnux-profiles.json"),
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "winnux-profiles.json"),
+)
+
+
+def load_profiles(path: str | None = None) -> list[dict]:
+    candidates = [path] if path else list(DEFAULT_PROFILE_PATHS)
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            try:
+                with open(candidate, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                profiles = data.get("profiles", [])
+                if isinstance(profiles, list):
+                    return profiles
+            except (OSError, json.JSONDecodeError):
+                continue
+    return []
+
+
+def match_profile(target_path: str, exe_info: dict | None = None, profiles: list[dict] | None = None) -> dict | None:
+    """Busca un perfil verificado por nombre de ejecutable, carpeta o motor detectado."""
+    loaded = profiles if profiles is not None else load_profiles()
+    real = os.path.realpath(target_path) if target_path else ""
+    base = os.path.splitext(os.path.basename(real))[0].lower()
+    folder = os.path.basename(os.path.dirname(real)).lower() if real else ""
+    sibling_names = ""
+    if real and os.path.isdir(os.path.dirname(real)):
+        try:
+            sibling_names = " ".join(os.listdir(os.path.dirname(real))).lower()
+        except OSError:
+            sibling_names = ""
+
+    haystack = f"{base} {folder} {sibling_names}"
+    for profile in loaded:
+        for pat in profile.get("patterns", []):
+            p = str(pat).lower().strip()
+            if p and (p in base or p in haystack):
+                return profile
+
+    if exe_info:
+        if exe_info.get("category") == "juego":
+            return {
+                "id": "generic-game",
+                "name": "Juego Windows (Heurística Winnux)",
+                "category": "juego",
+                "winver": exe_info.get("winver", "win10"),
+                "renderer": "dxvk",
+                "gpu": "dedicated",
+                "vsync": "off",
+                "fps": "60",
+                "confidence": "estimado",
+                "tested_gpus": ["Intel", "AMD", "NVIDIA"],
+                "tested_distros": ["Debian 13", "Ubuntu", "Arch", "Fedora"],
+                "notes": "Perfil automático basado en arquitectura PE y librerías DirectX.",
+            }
+    return None
+
+
+def _cmd_exists(name: str) -> bool:
+    return shutil.which(name) is not None
+
+
+def _vulkan_available() -> bool:
+    if _cmd_exists("vulkaninfo"):
+        try:
+            proc = subprocess.run(
+                ["vulkaninfo", "--summary"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if proc.returncode == 0 and ("GPU" in proc.stdout or "deviceName" in proc.stdout):
+                return True
+        except Exception:
+            pass
+    for icd_dir in ("/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"):
+        if os.path.isdir(icd_dir) and any(f.endswith(".json") for f in os.listdir(icd_dir)):
+            return True
+    return False
+
+
+def _dxvk_available() -> bool:
+    if _cmd_exists("dxvk-setup"):
+        return True
+    return os.path.exists("/usr/lib/dxvk/wine64/d3d11.dll.so")
+
+
+def hardware_readiness() -> dict:
+    """Evalúa qué tan listo está el sistema para juegos y apps Windows (0-100%)."""
+    checks = {
+        "wine": _cmd_exists("wine") or _cmd_exists("wine64"),
+        "dxvk": _dxvk_available(),
+        "vulkan": _vulkan_available(),
+        "winetricks": _cmd_exists("winetricks"),
+        "gamemode": _cmd_exists("gamemoderun"),
+    }
+    weights = {"wine": 35, "dxvk": 25, "vulkan": 25, "winetricks": 10, "gamemode": 5}
+    score = sum(weights[k] for k, ok in checks.items() if ok)
+    missing = [k for k, ok in checks.items() if not ok]
+    return {"score": score, "checks": checks, "missing": missing}
+
+
+if __name__ == "__main__":
+    if "--json" in sys.argv:
+        target = next((a for a in sys.argv[1:] if not a.startswith("-")), "")
+        out = {
+            "readiness": hardware_readiness(),
+            "profile": match_profile(target) if target else None,
+        }
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        r = hardware_readiness()
+        print(f"Preparación Windows/Juegos Winnux: {r['score']}%")
+        for k, v in r["checks"].items():
+            print(f"  - {k}: {'OK' if v else 'Falta'}")

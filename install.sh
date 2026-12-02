@@ -101,14 +101,14 @@ install_winnux_packages() {
         echo "[1/5] Detectado sistema Debian/Ubuntu (${distro_info%% *}) via apt-get..."
         local core_pkgs=(
             xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop4
-            xfce4-whiskermenu-plugin xfce4-genmon-plugin xfce4-pulseaudio-plugin
+            xfce4-whiskermenu-plugin xfce4-genmon-plugin xfce4-pulseaudio-plugin polybar plank
             xfce4-notifyd xfce4-screenshooter xfce4-taskmanager xfce4-terminal
             thunar thunar-archive-plugin nautilus mousepad ristretto galculator
-            papirus-icon-theme network-manager-gnome pavucontrol blueman
-            python3-gi python3-cairo gir1.2-gtk-3.0 python3-tk wmctrl x11-xserver-utils xinput
+            papirus-icon-theme network-manager network-manager-gnome pavucontrol blueman bluez
+            xcape brightnessctl python3-gi python3-cairo gir1.2-gtk-3.0 python3-tk wmctrl x11-xserver-utils xinput
         )
         local opt_pkgs=(
-            fonts-inter fonts-dejavu fonts-font-awesome icoutils gamemode switcheroo-control
+            fonts-inter fonts-dejavu fonts-font-awesome icoutils binutils gamemode switcheroo-control
             wine winetricks dxvk libfaudio0 vulkan-tools mesa-vulkan-drivers libgl1-mesa-dri mangohud
         )
         local architecture
@@ -167,8 +167,8 @@ install_winnux_packages() {
             python-gobject python-cairo gtk3 tk wmctrl xorg-xsetroot xorg-xset xorg-xinput
         )
         local opt_pkgs=(
-            inter-font ttf-dejavu ttf-font-awesome icoutils gamemode switcheroo-control
-            wine winetricks vulkan-icd-loader vulkan-tools
+            inter-font ttf-dejavu ttf-font-awesome icoutils binutils gamemode switcheroo-control
+            wine winetricks vulkan-icd-loader vulkan-tools mangohud
         )
         # Refreshing the package catalog without a full system upgrade is unsupported on Arch.
         if ! sudo pacman -S --noconfirm --needed "${core_pkgs[@]}"; then
@@ -177,7 +177,7 @@ install_winnux_packages() {
         fi
         if [ "$(uname -m)" = x86_64 ]; then
             if pacman-conf --repo-list | grep -qx multilib; then
-                opt_pkgs+=(lib32-gamemode lib32-vulkan-icd-loader)
+                opt_pkgs+=(lib32-gamemode lib32-vulkan-icd-loader lib32-mangohud)
                 local driver
                 for driver in mesa vulkan-intel vulkan-radeon vulkan-nouveau nvidia-utils; do
                     if pacman -Qq "$driver" >/dev/null 2>&1; then
@@ -202,14 +202,14 @@ install_winnux_packages() {
         echo "[1/5] Detectado sistema Fedora (${distro_info%% *}) via dnf..."
         local core_pkgs=(
             xfce4-session xfwm4 xfce4-panel xfce4-settings xfdesktop thunar
-            xfce4-whiskermenu-plugin xfce4-genmon-plugin xfce4-pulseaudio-plugin
+            xfce4-whiskermenu-plugin xfce4-genmon-plugin xfce4-pulseaudio-plugin polybar plank
             xfce4-notifyd xfce4-screenshooter xfce4-taskmanager xfce4-terminal
             mousepad ristretto galculator papirus-icon-theme NetworkManager-applet
-            pavucontrol blueman python3-gobject python3-cairo gtk3 python3-tkinter wmctrl xset xinput
+            pavucontrol blueman bluez xcape brightnessctl python3-gobject python3-cairo gtk3 python3-tkinter wmctrl xset xinput
         )
         local opt_pkgs=(
-            rsms-inter-fonts dejavu-sans-fonts fontawesome-fonts icoutils gamemode switcheroo-control
-            wine winetricks vulkan-loader vulkan-tools mesa-dri-drivers mesa-vulkan-drivers
+            rsms-inter-fonts dejavu-sans-fonts fontawesome-fonts icoutils binutils gamemode switcheroo-control
+            wine winetricks vulkan-loader vulkan-tools mesa-dri-drivers mesa-vulkan-drivers mangohud
         )
         if [ "$(uname -m)" = x86_64 ]; then
             opt_pkgs+=(vulkan-loader.i686 mesa-dri-drivers.i686 mesa-vulkan-drivers.i686)
@@ -228,14 +228,14 @@ install_winnux_packages() {
     elif [ "$manager" = zypper ]; then
         echo "[1/5] Detectado sistema openSUSE (${distro_info%% *}) via zypper..."
         local core_pkgs=(
-            patterns-xfce-xfce xfce4-whiskermenu-plugin xfce4-genmon-plugin
+            patterns-xfce-xfce xfce4-whiskermenu-plugin xfce4-genmon-plugin polybar plank
             xfce4-pulseaudio-plugin xfce4-notifyd xfce4-screenshooter xfce4-taskmanager
             xfce4-terminal thunar mousepad ristretto galculator papirus-icon-theme
-            NetworkManager-applet pavucontrol blueman python3-gobject python3-cairo
-            gtk3 python3-tk wmctrl xset xinput
+            NetworkManager-applet pavucontrol blueman bluez xcape brightnessctl
+            python3-gobject python3-cairo gtk3 python3-tk wmctrl xset xinput
         )
         local opt_pkgs=(
-            inter-fonts dejavu-fonts fontawesome-fonts icoutils gamemode switcheroo-control wine winetricks vulkan-tools
+            inter-fonts dejavu-fonts fontawesome-fonts icoutils binutils gamemode switcheroo-control wine winetricks vulkan-tools
         )
         if [ "$(uname -m)" = x86_64 ]; then
             opt_pkgs+=(libvulkan1-32bit)
@@ -274,8 +274,43 @@ echo "[2/5] Preparando fondos de pantalla..."
 python3 "${SCRIPT_DIR}/wallpapers/generate_wallpapers.py"
 
 echo "[3/5] Configurando escritorio XFCE 4 optimizado y Thunar..."
-mkdir -p "${CONFIG_DEST}" "${BIN_DEST}" "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" "${HOME}/.config/xfce4/panel" "${HOME}/.config/Thunar" "${HOME}/.config/gtk-3.0"
+mkdir -p "${CONFIG_DEST}" "${BIN_DEST}" "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" "${HOME}/.config/xfce4/panel" "${HOME}/.config/Thunar" "${HOME}/.config/gtk-3.0" "${HOME}/.themes"
 cp -rf "${SCRIPT_DIR}/wallpapers" "${CONFIG_DEST}/"
+[ -f "${SCRIPT_DIR}/config/winnux-profiles.json" ] && cp -f "${SCRIPT_DIR}/config/winnux-profiles.json" "${CONFIG_DEST}/winnux-profiles.json"
+
+# Barra inferior Polybar (cápsula flotante) y limpieza de autostart heredado
+mkdir -p "${CONFIG_DEST}/polybar"
+cp -f "${SCRIPT_DIR}/config/polybar/"*.ini "${SCRIPT_DIR}/config/polybar/launch.sh" "${CONFIG_DEST}/polybar/"
+chmod +x "${CONFIG_DEST}/polybar/launch.sh"
+[ -e "${CONFIG_DEST}/polybar/colors.ini" ] || ln -sf "${CONFIG_DEST}/polybar/colors-dark.ini" "${CONFIG_DEST}/polybar/colors.ini"
+mkdir -p "${HOME}/.local/share/plank/themes/Winnux-Glass"
+[ -f "${SCRIPT_DIR}/themes/plank/Winnux-Glass/dock.theme" ] && cp -f "${SCRIPT_DIR}/themes/plank/Winnux-Glass/dock.theme" "${HOME}/.local/share/plank/themes/Winnux-Glass/dock.theme"
+mkdir -p "${HOME}/.config/autostart"
+rm -f "${HOME}/.config/autostart/polybar.desktop" "${HOME}/.config/autostart/plank.desktop"
+cat > "${HOME}/.config/autostart/nm-applet.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Network
+Hidden=true
+EOF
+cat > "${HOME}/.config/autostart/blueman.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Bluetooth Manager
+Hidden=true
+EOF
+cat > "${HOME}/.config/autostart/winnux-desktop.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Winnux Desktop Bar & Dock
+Exec=sh -c 'sleep 1.5; pkill -x xfce4-panel 2>/dev/null || true; "${CONFIG_DEST}/polybar/launch.sh"; command -v plank >/dev/null 2>&1 && { pkill -x plank 2>/dev/null || true; plank >/dev/null 2>&1 & }; command -v xcape >/dev/null 2>&1 && { pkill -x xcape 2>/dev/null || true; xcape -e "Super_L=F12" >/dev/null 2>&1 & }'
+OnlyShowIn=Winnux;XFCE;
+X-XFCE-Autostart-Override=true
+EOF
+
+# Tema de ventanas XFWM4 unificado (Winnux-Dark / Winnux-Light)
+[ -d "${SCRIPT_DIR}/themes/Winnux-Dark" ] && cp -rf "${SCRIPT_DIR}/themes/Winnux-Dark" "${HOME}/.themes/"
+[ -d "${SCRIPT_DIR}/themes/Winnux-Light" ] && cp -rf "${SCRIPT_DIR}/themes/Winnux-Light" "${HOME}/.themes/"
 
 # Respaldar configuración XFCE previa si existía
 if [ -d "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" ] && [ ! -f "${HOME}/.config/xfce4/.winnux_configured" ]; then

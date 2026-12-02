@@ -20,7 +20,9 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 def get_window_ids():
     try:
-        out = subprocess.check_output(["wmctrl", "-l"], text=True, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            ["wmctrl", "-l"], text=True, stderr=subprocess.DEVNULL, timeout=0.4,
+        )
         wids = {}
         for line in out.splitlines():
             parts = line.split(None, 3)
@@ -36,16 +38,16 @@ def is_system_window(wid, title):
     if any(k in low for k in (
         "vessel —", "winnux", "luma", "xfce4-terminal", "konsole", "xterm",
         "gnome-terminal", "terminal", "dolphin", "thunar", "nemo",
-        "plank", "polybar", "rofi", "dunst",
+        "plank", "rofi", "dunst",
     )):
         return True
     try:
         wm_class = subprocess.check_output(
-            ["xprop", "-id", wid, "WM_CLASS"], text=True, stderr=subprocess.DEVNULL
+            ["xprop", "-id", wid, "WM_CLASS"], text=True, stderr=subprocess.DEVNULL, timeout=0.4,
         ).lower()
         if any(k in wm_class for k in (
             "xfce4-terminal", "konsole", "xterm", "gnome-terminal",
-            "dolphin", "thunar", "nemo", "plank", "polybar", "rofi",
+            "dolphin", "thunar", "nemo", "plank", "rofi",
             "dunst", "plasmashell", "winnux-win",
         )):
             return True
@@ -261,7 +263,6 @@ class MinimalSplashWindow(Gtk.Window):
                                     fp.write(wid)
                             except Exception:
                                 pass
-                        subprocess.run(["wmctrl", "-i", "-a", wid], stderr=subprocess.DEVNULL)
                         self.closing = True
                         break
 

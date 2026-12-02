@@ -31,15 +31,14 @@ if command -v xrandr >/dev/null 2>&1 && command -v gsettings >/dev/null 2>&1; th
     fi
 fi
 
-# Lanzar exactamente UNA barra por cada monitor activo único
+# Una sola barra, siempre en el monitor principal (evita duplicados)
+PRIMARY=""
 if command -v xrandr >/dev/null 2>&1; then
-    MONITORS=$(xrandr --listactivemonitors 2>/dev/null | awk 'NR>1{print $NF}' | awk '!seen[$0]++')
-    if [ -z "$MONITORS" ]; then
-        MONITORS=$(xrandr --query | awk '/ connected/{print $1}' | awk '!seen[$0]++')
-    fi
-    for m in $MONITORS; do
-        MONITOR="$m" polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
-    done
+    PRIMARY=$(xrandr --query 2>/dev/null | awk '/ connected primary/{print $1; exit}')
+    [ -z "$PRIMARY" ] && PRIMARY=$(xrandr --query 2>/dev/null | awk '/ connected/{print $1; exit}')
+fi
+if [ -n "$PRIMARY" ]; then
+    MONITOR="$PRIMARY" polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
 else
     polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
 fi

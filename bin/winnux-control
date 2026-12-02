@@ -501,37 +501,32 @@ if __name__ == "__main__":
     view.rootContext().setContextProperty("backend", backend)
     view.setSource(QUrl.fromLocalFile(QML_FILE))
 
-    panel_at_bottom = False
+    panel_at_bottom = True
 
     def anchor_panel() -> None:
         screen = view.screen()
         if screen:
-            geom = screen.availableGeometry()
+            geom = screen.geometry()
+            margin_r = max(12, int(geom.width() * 0.02))
             view.setPosition(
-                geom.x() + geom.width() - view.width() - 12,
-                geom.y() + geom.height() - view.height() - 12 if panel_at_bottom else geom.y() + 12,
+                geom.x() + geom.width() - view.width() - margin_r,
+                geom.y() + geom.height() - view.height() - 46 if panel_at_bottom else geom.y() + 12,
             )
 
     view.heightChanged.connect(anchor_panel)
     view.widthChanged.connect(anchor_panel)
 
     def position_and_show() -> None:
-        global panel_at_bottom
-        try:
-            with open(os.path.join(CONFIG_DIR, "polybar", "config.ini"), encoding="utf-8") as config:
-                panel_at_bottom = "bottom = true" in config.read()
-        except OSError:
-            panel_at_bottom = False
-        screen = app.screenAt(QCursor.pos()) or app.primaryScreen()
+        screen = app.primaryScreen() or app.screenAt(QCursor.pos())
         panel = view.rootObject()
         if panel is None:
             return
         panel.setProperty("lightTheme", read_state().get("THEME") == "light")
         if screen:
             view.setScreen(screen)
-            geom = screen.availableGeometry()
+            geom = screen.geometry()
             panel.setProperty("availableWidth", max(1, geom.width() - 24))
-            panel.setProperty("availableHeight", max(1, geom.height() - 24))
+            panel.setProperty("availableHeight", max(1, geom.height() - 64))
         backend.panelOpened.emit()
         anchor_panel()
         view.show()

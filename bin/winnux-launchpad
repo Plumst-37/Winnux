@@ -46,9 +46,7 @@ class StartMenu(Gtk.ApplicationWindow):
         width = min(460, area.width - 24)
         height = min(468, area.height - 24)
         self.set_default_size(width, height)
-        bar = CONFIG / "polybar" / "config.ini"
-        bottom = bar.is_file() and "bottom = true" in bar.read_text()
-        y = area.y + area.height - height - 12 if bottom else area.y + 12
+        y = area.y + area.height - height - 12
         self.move(area.x + 12, y)
 
         settings = Gtk.Settings.get_default()
