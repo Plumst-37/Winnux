@@ -5,119 +5,74 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <!-- SEO & POSICIONAMIENTO EN GOOGLE -->
-  <title>Winnux — Entorno de Escritorio Linux con Apps y Juegos Windows (.exe) en Doble Clic</title>
-  <meta name="description" content="Winnux (también buscado como Winnex) es un entorno de escritorio Linux ultraligero (~256 MB RAM) basado en XFCE 4.20, Polybar, Plank y Wine/DXVK/VKD3D para abrir archivos .exe y .msi con doble clic sin usar terminal.">
-  <meta name="keywords" content="winnux, winnux linux, winnex, entorno de escritorio linux windows, ejecutar exe en linux doble clic, alternativa a lutris, alternativa a bottles, alternativa a winux, xfce 4.20 polybar plank, dxvk vkd3d linux gaming">
+  <title>Winnux | Abre programas y juegos de Windows en Linux</title>
+  <meta name="description" content="Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.">
   <meta name="author" content="Reinaldo Liendo (@Plumst-37)">
   <meta name="application-name" content="Winnux">
   <meta name="apple-mobile-web-app-title" content="Winnux">
   <meta name="google-site-verification" content="google26969b2edde5bfd4">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-  <link rel="canonical" href="https://plumst-37.github.io/Winnux/">
+  <link rel="canonical" href="https://winnux.pages.dev/">
 
   <!-- OPEN GRAPH -->
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://plumst-37.github.io/Winnux/">
-  <meta property="og:title" content="Winnux — Entorno de Escritorio Linux Rápido y Compatible con .exe/.msi">
-  <meta property="og:description" content="XFCE 4.20 + Polybar + Plank + Centro de Acción QML y soporte gráfico en doble clic para juegos y programas de Windows con 38+ perfiles verificados.">
+  <meta property="og:url" content="https://winnux.pages.dev/">
+  <meta property="og:title" content="Winnux | Abre programas y juegos de Windows en Linux">
+  <meta property="og:description" content="Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.">
   <meta property="og:site_name" content="Winnux">
-  <meta property="og:locale" content="es_ES">
+  <meta property="og:locale" content="es_CL">
+
+  <meta property="og:image" content="https://winnux.pages.dev/assets/winnux-hero.svg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Winnux y el panel de compatibilidad de aplicaciones de Windows">
 
   <!-- TWITTER CARDS -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Winnux — Entorno Linux Ultraligero + Apps Windows (.exe)">
-  <meta name="twitter:description" content="Instala Winnux en 1 línea sobre Debian, Ubuntu, Arch, Fedora u openSUSE. Doble clic en .exe/.msi, DXVK/VKD3D y ~256 MB en reposo.">
+  <meta name="twitter:title" content="Winnux | Abre programas y juegos de Windows en Linux">
+  <meta name="twitter:description" content="Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.">
+
+  <meta name="twitter:image" content="https://winnux.pages.dev/assets/winnux-hero.svg">
+  <meta name="twitter:image:alt" content="Winnux y el panel de compatibilidad de aplicaciones de Windows">
+  <meta name="theme-color" content="#0b1020">
 
   <!-- FAVICON & TIPOGRAFÍAS -->
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230f172a%22/><text x=%2250%25%22 y=%2268%25%22 text-anchor=%22middle%22 font-family=%22sans-serif%22 font-weight=%22800%22 font-size=%2262%22 fill=%22%2338bdf8%22>W</text></svg>">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="winnux-logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 
-  <!-- JSON-LD SCHEMA: WEBSITE, SOFTWARE APPLICATION, FAQ Y BREADCRUMBS -->
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebSite",
-        "@id": "https://plumst-37.github.io/Winnux/#website",
-        "url": "https://plumst-37.github.io/Winnux/",
-        "name": "Winnux",
-        "alternateName": ["Winnex", "Winnux Desktop", "Winnux Linux", "Winnux OS"],
-        "description": "Entorno de escritorio Linux ultraligero basado en XFCE 4.20, Polybar, Plank y Wine/DXVK/VKD3D para abrir aplicaciones y juegos Windows (.exe/.msi) con doble clic.",
-        "publisher": {
-          "@type": "Person",
-          "name": "Reinaldo Liendo"
-        }
-      },
-      {
-        "@type": "SoftwareApplication",
-        "name": "Winnux",
-        "alternateName": ["Winnex", "Winnux Desktop"],
-        "headline": "Entorno Linux ultraligero con apps y juegos Windows (.exe) en doble clic",
-        "operatingSystem": "Linux (Debian, Ubuntu, Linux Mint, Arch Linux, Fedora, openSUSE)",
-        "applicationCategory": "DesktopEnvironment, GameApplication, UtilityApplication",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        },
-        "description": "Entorno de escritorio Linux basado en XFCE 4.20 + Polybar + Plank + Centro de Acción QML con ejecución gráfica en doble clic para .exe/.msi, escáner PE y 38+ perfiles verificados con DXVK/VKD3D.",
-        "url": "https://plumst-37.github.io/Winnux/",
-        "downloadUrl": "https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh",
-        "codeRepository": "https://github.com/Plumst-37/Winnux",
-        "license": "https://www.gnu.org/licenses/gpl-3.0.html",
-        "sameAs": [
-          "https://github.com/Plumst-37/Winnux"
-        ],
-        "author": {
-          "@type": "Person",
-          "name": "Reinaldo Liendo",
-          "url": "https://github.com/Plumst-37"
-        }
-      },
-      {
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "¿Qué es Winnux y cómo funciona con archivos .exe y .msi?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Winnux es un entorno de escritorio Linux ultraligero (~256 MB RAM en reposo) basado en XFCE 4.20, Polybar y Plank. Al hacer doble clic en cualquier .exe o .msi, winnux-compat-check inspecciona el binario PE, alerta sobre anti-cheats o runtimes faltantes, y configura automáticamente Windows 10/7/XP, DXVK o VKD3D y GPU dedicada."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "¿Winnux modifica mi sistema operativo o borra mi Linux actual?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Winnux se instala encima de Debian, Ubuntu, Arch, Fedora u openSUSE sin modificar SDDM ni GRUB. Al terminar, simplemente eliges la sesión Winnux al iniciar sesión."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "¿Cuál es la diferencia entre Winnux y Lutris, Bottles o Winux?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "A diferencia de Winux (una distro que obliga a formatear) o launchers pesados como Lutris y Bottles, Winnux ofrece un entorno de escritorio completo y ligero (~256 MB) sobre tu distribución actual, con doble clic nativo para juegos 3D y programas de escritorio, comparador de frametimes y Centro de Acción QML."
-            }
-          }
-        ]
-      },
-      {
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          { "@type": "ListItem", "position": 1, "name": "Inicio", "item": "https://plumst-37.github.io/Winnux/" },
-          { "@type": "ListItem", "position": 2, "name": "Características", "item": "https://plumst-37.github.io/Winnux/#caracteristicas" },
-          { "@type": "ListItem", "position": 3, "name": "Benchmarks", "item": "https://plumst-37.github.io/Winnux/#benchmarks" },
-          { "@type": "ListItem", "position": 4, "name": "Comparativa", "item": "https://plumst-37.github.io/Winnux/#comparativa" }
-        ]
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://winnux.pages.dev/#website",
+      "url": "https://winnux.pages.dev/",
+      "name": "Winnux",
+      "inLanguage": "es"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://winnux.pages.dev/#software",
+      "name": "Winnux",
+      "url": "https://winnux.pages.dev/",
+      "description": "Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.",
+      "operatingSystem": "Linux",
+      "applicationCategory": "UtilitiesApplication",
+      "image": "https://winnux.pages.dev/assets/winnux-hero.svg",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "sameAs": "https://github.com/Plumst-37/Winnux",
+      "offers": {
+        "@type": "Offer",
+        "price": 0,
+        "priceCurrency": "USD"
       }
-    ]
-  }
+    }
+  ]
+}
   </script>
 </head>
 <body>
@@ -133,9 +88,8 @@
   <header class="navbar" id="top-navbar">
     <div class="nav-container">
       <a href="#" class="brand" aria-label="Inicio Winnux">
-        <span class="brand-badge">W</span>
+        <img class="brand-logo" src="winnux-logo.svg" alt="" width="40" height="40">
         <span class="brand-title">WINNUX</span>
-        <span class="brand-tag">Desktop</span>
       </a>
 
       <nav class="nav-menu" id="nav-menu">
@@ -159,7 +113,7 @@
         </a>
       </div>
 
-      <button class="nav-toggle" id="nav-toggle" aria-label="Abrir menú" aria-expanded="false">
+      <button class="nav-toggle" id="nav-toggle" aria-controls="nav-menu" aria-label="Abrir menú" aria-expanded="false">
         <span></span>
         <span></span>
         <span></span>
@@ -167,24 +121,35 @@
     </div>
   </header>
 
-  <main>
+  <a class="skip-link" href="#contenido">Ir al contenido</a>
+  <main id="contenido">
     <!-- HERO SECTION -->
     <section class="hero-section">
       <div class="container hero-container">
 
-        <div class="hero-pill">
-          <span class="pill-badge">XFCE 4.20 + Polybar + Plank</span>
-          <span class="pill-text">Entorno de escritorio Linux listo para apps y juegos .exe con doble clic</span>
+        <div class="hero-showcase">
+          <div class="hero-copy">
+            <p class="hero-kicker">Escritorio XFCE para Linux</p>
+            <h1 class="hero-title">Tus apps de Windows, <span class="gradient-text">en Linux</span></h1>
+            <p class="hero-description">Abre archivos <code>.exe</code> y <code>.msi</code> con doble clic. Winnux integra Wine con tu escritorio y te ayuda a ajustar el motor gráfico y medir los FPS de cada juego.</p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#instalacion">Instalar Winnux</a>
+              <a class="btn btn-ghost" href="#benchmarks">Ver pruebas de rendimiento</a>
+            </div>
+          </div>
+          <figure class="hero-preview">
+            <div class="preview-heading"><img src="winnux-logo.svg" width="24" height="24" alt="">Configuración de Winnux</div>
+            <div class="preview-stage"><img id="preview-image" src="compatibilidad.webp" width="860" height="620" alt="Motor Wine, DXVK y configuración por programa" fetchpriority="high"></div>
+            <figcaption>
+              <nav class="preview-controls" aria-label="Vistas de configuración">
+                <a href="compatibilidad.webp" data-caption="Motor Wine, DXVK y configuración por programa" aria-current="true">Windows</a>
+                <a href="apariencia.webp" data-caption="Tema, posición de la barra y fondo de pantalla">Apariencia</a>
+                <a href="pantallas.webp" data-caption="Brillo, luz nocturna y orden de los monitores">Pantallas</a>
+              </nav>
+              <p aria-live="polite"><span id="preview-caption">Motor Wine, DXVK y configuración por programa</span> · <a id="preview-full" href="compatibilidad.webp" target="_blank" rel="noopener">Ampliar</a></p>
+            </figcaption>
+          </figure>
         </div>
-
-        <h1 class="hero-title">
-          Tu escritorio Linux rápido, elegante<br>
-          <span class="gradient-text">y compatible con Windows (.exe)</span>
-        </h1>
-
-        <p class="hero-description">
-          <strong>Winnux</strong> combina un entorno de escritorio ultraligero (<strong>~256 MB RAM</strong>) con ejecución gráfica en doble clic para <code>.exe</code> y <code>.msi</code>, escáner PE previo, 38+ perfiles verificados y Centro de Acción QML. Sin cambiar de distro ni tocar GRUB.
-        </p>
 
         <!-- INSTALADOR INTERACTIVO EN 1 LÍNEA -->
         <div class="terminal-container" id="instalacion">
@@ -242,13 +207,13 @@
         <!-- MÉTRICAS REALES -->
         <div class="metrics-grid">
           <div class="metric-item">
-            <span class="metric-val">~256 MB</span>
-            <span class="metric-label">Consumo en reposo</span>
+            <span class="metric-val">XFCE 4.20</span>
+            <span class="metric-label">Base del escritorio</span>
           </div>
           <div class="metric-divider"></div>
           <div class="metric-item">
-            <span class="metric-val">38+</span>
-            <span class="metric-label">Perfiles verificados</span>
+            <span class="metric-val">38</span>
+            <span class="metric-label">Perfiles en el catálogo</span>
           </div>
           <div class="metric-divider"></div>
           <div class="metric-item">
@@ -257,8 +222,8 @@
           </div>
           <div class="metric-divider"></div>
           <div class="metric-item">
-            <span class="metric-val">5 Distros</span>
-            <span class="metric-label">Sin tocar GRUB ni SDDM</span>
+            <span class="metric-val">4 gestores</span>
+            <span class="metric-label">APT, Pacman, DNF y Zypper</span>
           </div>
         </div>
 
@@ -281,9 +246,9 @@
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
               </svg>
             </div>
-            <h3 class="pillar-title">Doble Clic Nativo en .EXE / .MSI</h3>
+            <h3 class="pillar-title">Doble clic en .exe y .msi</h3>
             <p class="pillar-desc">
-              <code>winnux-win-run</code> extrae el icono real del programa, selecciona Windows 10/7/XP, instala VC++/DirectX/.NET en 1 clic y configura DXVK o VKD3D automáticamente.
+              <code>winnux-win-run</code> abre el panel de compatibilidad y puede sugerir una versión de Windows. Si un perfil indica dependencias, el panel ofrece instalarlas.
             </p>
           </div>
 
@@ -311,7 +276,7 @@
             </div>
             <h3 class="pillar-title">Centro de Acción QML &amp; Auto-Hide</h3>
             <p class="pillar-desc">
-              Barra superior Polybar con control rápido en QML (Wi-Fi, Bluetooth, Brillo, Volumen, Luz Nocturna, Energía) que se oculta automáticamente al abrir juegos en pantalla completa.
+              Barra Polybar con acceso rápido a Wi-Fi, Bluetooth, brillo, volumen, luz nocturna y energía.
             </p>
           </div>
         </div>
@@ -332,7 +297,7 @@
             <div class="benchmark-title-group">
               <span class="benchmark-metric-tag">Direct3D 11 · UNIGINE Heaven 4.0 (720p)</span>
               <h3 class="benchmark-card-title">DXVK vs WineD3D en NVIDIA MX130</h3>
-              <p class="benchmark-card-desc">Más FPS medios y menor latencia de fotogramas p99 (más barra es mejor rendimiento):</p>
+              <p class="benchmark-card-desc">Ventana de 1280 × 720, calidad baja. Las barras muestran FPS medios en el mismo tramo de la escena.</p>
             </div>
           </div>
 
@@ -340,7 +305,7 @@
             <div class="bench-row vessel-bench-row">
               <div class="bench-col-name">
                 <span class="bench-name">NVIDIA MX130 · DXVK</span>
-                <span class="bench-pill bench-pill-best">p99: 19,0 ms • 2x más rápido</span>
+                <span class="bench-pill bench-pill-best">p99: 19,0 ms</span>
               </div>
               <div class="bench-col-track">
                 <div class="bench-fill bench-fill-vessel" style="width: 100%;"></div>
@@ -414,7 +379,7 @@
                   <strong>Estabilidad de Fotogramas (GameMode)</strong>
                   <small>Tirones &gt;50 ms en Intel UHD 620</small>
                 </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">0 tirones de 734 frames (56,6 FPS)</span></td>
+                <td class="td-vessel"><span class="chip-score chip-emerald">0 de 734 fotogramas &gt;50 ms en el tramo medido (56,6 FPS)</span></td>
                 <td class="td-comp">21–44 tirones (47,5–52,5 FPS)</td>
               </tr>
             </tbody>
@@ -428,8 +393,8 @@
       <div class="container">
         <div class="section-heading">
           <span class="section-tag">Comparativa de Ecosistema</span>
-          <h2 class="title">Winnux frente a Lutris, Bottles y Winux Distro</h2>
-          <p class="subtitle">Obtén un entorno visual completo para tus archivos Windows sin formatear tu distribución Linux.</p>
+          <h2 class="title">Winnux, Lutris, Bottles y Steam con Proton</h2>
+          <p class="subtitle">Compara el flujo de instalación y el tipo de integración que ofrece cada opción.</p>
         </div>
 
         <div class="scorecard-wrapper">
@@ -444,45 +409,45 @@
                   </div>
                 </th>
                 <th class="th-comp">Lutris / Bottles</th>
-                <th class="th-comp">Winux (Distro)</th>
+                <th class="th-comp">Steam + Proton</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td class="td-crit">
-                  <strong>¿Requiere formatear?</strong>
-                  <small>Impacto en tu PC</small>
+                  <strong>Instalación</strong>
+                  <small>Punto de partida</small>
                 </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">No (se instala en tu Linux)</span></td>
-                <td class="td-comp">No (solo app launcher)</td>
-                <td class="td-comp">Sí (reemplaza tu sistema)</td>
+                <td class="td-vessel"><span class="chip-score chip-emerald">Sesión sobre tu Linux actual</span></td>
+                <td class="td-comp">Aplicaciones para Linux</td>
+                <td class="td-comp">Cliente Steam para Linux</td>
               </tr>
               <tr>
                 <td class="td-crit">
                   <strong>Doble clic en .EXE / .MSI</strong>
                   <small>Desde el gestor de archivos</small>
                 </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">Nativo + Escáner PE</span></td>
-                <td class="td-comp">Manual / por botellas</td>
-                <td class="td-comp">Wine estándar</td>
+                <td class="td-vessel"><span class="chip-score chip-emerald">Gestor de archivos + análisis PE</span></td>
+                <td class="td-comp">Desde el lanzador o entorno elegido</td>
+                <td class="td-comp">Desde la biblioteca de Steam</td>
               </tr>
               <tr>
                 <td class="td-crit">
                   <strong>Entorno de Escritorio</strong>
-                  <small>Consumo en reposo</small>
+                  <small>Integración con Linux</small>
                 </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">XFCE 4.20 + Polybar (~256 MB)</span></td>
-                <td class="td-comp">~250–300 MB solo el launcher</td>
-                <td class="td-comp">KDE pesado (~1.2 GB+)</td>
+                <td class="td-vessel"><span class="chip-score chip-emerald">XFCE 4.20 + Polybar</span></td>
+                <td class="td-comp">Usan el escritorio instalado</td>
+                <td class="td-comp">Usa el escritorio instalado</td>
               </tr>
               <tr>
                 <td class="td-crit">
-                  <strong>Modifica GRUB / SDDM</strong>
-                  <small>Seguridad del arranque</small>
+                  <strong>Ajustes por juego</strong>
+                  <small>Gestión de compatibilidad</small>
                 </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">Nunca (100% reversible)</span></td>
-                <td class="td-comp">No</td>
-                <td class="td-comp">Sí (cambia todo el arranque)</td>
+                <td class="td-vessel"><span class="chip-score chip-emerald">Perfiles y pruebas de FPS</span></td>
+                <td class="td-comp">Motor y dependencias por entorno</td>
+                <td class="td-comp">Versión de Proton por título</td>
               </tr>
             </tbody>
           </table>
@@ -647,6 +612,27 @@
         </div>
       </div>
     </section>
+    <section class="section" id="preguntas">
+      <div class="container container-sm">
+        <div class="section-heading">
+          <h2 class="title">Preguntas frecuentes sobre Winnux</h2>
+        </div>
+        <div class="faq-list">
+          <details>
+            <summary>¿Cómo abro un archivo .exe o .msi en Linux con Winnux?</summary>
+            <p><a href="#instalacion">Instala Winnux</a> en tu distribución y elige la sesión Winnux al iniciar. Abre el archivo desde el gestor de archivos, revisa la versión de Windows y el motor sugeridos y pulsa <strong>Guardar e Iniciar</strong>.</p>
+          </details>
+          <details>
+            <summary>¿Funcionan todos los juegos de Windows?</summary>
+            <p>La compatibilidad depende del juego, el controlador gráfico y los requisitos del título. El panel puede detectar algunas dependencias y avisar de sistemas antitrampas conocidos. Consulta las <a href="#benchmarks">pruebas de rendimiento</a> para ver qué se midió y en qué equipo.</p>
+          </details>
+          <details>
+            <summary>¿Cómo sé qué motor gráfico va mejor en mi equipo?</summary>
+            <p>Si el panel ofrece <strong>Medir y elegir el motor</strong>, repite la misma escena con DXVK y WineD3D. Winnux muestra los FPS medios, el p99 de tiempo de fotograma y la GPU registrada en cada pasada.</p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
 
   <dialog id="payment-modal" class="clean-dialog">
@@ -668,7 +654,7 @@
     <div class="container footer-container">
       <div class="footer-brand">
         <div class="brand-row">
-          <span class="brand-badge">W</span>
+          <img class="brand-logo" src="winnux-logo.svg" alt="" width="40" height="40">
           <span class="brand-title">WINNUX</span>
         </div>
         <p class="footer-license">
@@ -688,6 +674,6 @@
     </div>
   </footer>
 
-  <script src="script.js"></script>
+  <script src="script.js" defer></script>
 </body>
 </html>

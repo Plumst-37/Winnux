@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://plumst-37.github.io/Winnux/sitemap.xml
+Sitemap: https://winnux.pages.dev/sitemap.xml

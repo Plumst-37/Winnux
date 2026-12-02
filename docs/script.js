@@ -311,3 +311,17 @@ function mostrarToast(mensaje) {
     toast.classList.remove("show");
   }, 2500);
 }
+
+document.querySelectorAll('.preview-controls a').forEach(link => {
+  link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const image = document.getElementById('preview-image');
+    image.src = link.href;
+    image.alt = link.dataset.caption;
+    document.getElementById('preview-caption').textContent = link.dataset.caption;
+    document.getElementById('preview-full').href = link.href;
+    document.querySelector('.preview-controls [aria-current]').removeAttribute('aria-current');
+    link.setAttribute('aria-current', 'true');
+  });
+});
