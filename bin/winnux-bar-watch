@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Oculta polybar automáticamente cuando la ventana activa está en pantalla completa (juegos, videos, etc.).
+export DISPLAY="${DISPLAY:-:0.0}"
+
+command -v xprop >/dev/null 2>&1 || exit 0
+command -v polybar-msg >/dev/null 2>&1 || exit 0
+
+hidden=0
+
+check_fullscreen() {
+    local win_id state geom_w geom_h mon_w mon_h is_fs=0
+    win_id=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | awk '{print $NF}')
+    if [ -n "$win_id" ] && [ "$win_id" != "0x0" ]; then
+        state=$(xprop -id "$win_id" _NET_WM_STATE 2>/dev/null || true)
+        if [[ "$state" == *"_NET_WM_STATE_FULLSCREEN"* ]]; then
+            is_fs=1
+        elif command -v xdotool >/dev/null 2>&1 && command -v xrandr >/dev/null 2>&1; then
+            eval "$(xdotool getwindowgeometry --shell "$win_id" 2>/dev/null | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
+            if [ -n "${WIDTH:-}" ] && [ -n "${HEIGHT:-}" ]; then
+                read -r mon_w mon_h < <(xrandr --query 2>/dev/null | awk '/ connected/{for(i=1;i<=NF;i++) if($i~/^[0-9]+x[0-9]+\+/){split($i,a,"[x+]"); print a[1], a[2]; exit}}')
+                if [ -n "${mon_w:-}" ] && [ "$WIDTH" -ge "$((mon_w - 4))" ] && [ "$HEIGHT" -ge "$((mon_h - 4))" ]; then
+                    is_fs=1
+                fi
+            fi
+        fi
+    fi
+
+    if [ "$is_fs" -eq 1 ] && [ "$hidden" -eq 0 ]; then
+        polybar-msg cmd hide >/dev/null 2>&1 && hidden=1 || true
+    elif [ "$is_fs" -eq 0 ] && [ "$hidden" -eq 1 ]; then
+        polybar-msg cmd show >/dev/null 2>&1 && hidden=0 || true
+    fi
+}
+
+check_fullscreen
+xprop -spy -root _NET_ACTIVE_WINDOW 2>/dev/null | while read -r _line; do
+    check_fullscreen
+done

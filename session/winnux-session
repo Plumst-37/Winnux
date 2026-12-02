@@ -93,6 +93,10 @@ fi
     if command -v winnux-control >/dev/null 2>&1; then
         winnux-control --daemon >/dev/null 2>&1 &
     fi
+    pkill -x winnux-bar-watch 2>/dev/null || true
+    if command -v winnux-bar-watch >/dev/null 2>&1; then
+        winnux-bar-watch >/dev/null 2>&1 &
+    fi
 ) &
 
 exec startxfce4
