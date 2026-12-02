@@ -450,6 +450,11 @@ while true; do
         if [ -n "$CAPTURE_MOTOR" ]; then
             RUN_WRAPPER+=(env -u MANGOHUD_CONFIG "MANGOHUD_CONFIGFILE=$CAPTURE_DIR/mangohud.conf" mangohud --dlsym)
         fi
+        BAR_HIDDEN_FOR_GAME=0
+        if [ "$SAVED_CAT" = "juego" ] && command -v polybar-msg >/dev/null 2>&1; then
+            polybar-msg cmd hide >/dev/null 2>&1 && BAR_HIDDEN_FOR_GAME=1 || true
+            trap 'polybar-msg cmd show >/dev/null 2>&1 || true' EXIT
+        fi
         printf 'Iniciando archivo con Wine.\n' >> "$LOG_FILE"
         case "$extension" in
             msi) "${RUN_WRAPPER[@]}" wine msiexec /i "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1 ;;
@@ -461,6 +466,10 @@ while true; do
             *) "${RUN_WRAPPER[@]}" wine "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1 ;;
         esac
         RC=$?
+        if [ "$BAR_HIDDEN_FOR_GAME" -eq 1 ]; then
+            polybar-msg cmd show >/dev/null 2>&1 || true
+            trap - EXIT
+        fi
     fi
 
     printf 'Código de salida: %s\nDuración del lanzamiento: %s s\n' "$RC" "$((SECONDS - START_SECONDS))" >> "$LOG_FILE"
