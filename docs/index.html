@@ -1,679 +1,343 @@
 <!DOCTYPE html>
-<html lang="es" prefix="og: https://ogp.me/ns#">
+<html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Winnux (Winnex) — Entorno Linux Ultraligero con Apps y Juegos Windows (.exe)</title>
+  <meta name="description" content="Winnux (también buscado como Winnex) es un entorno de escritorio Linux ligero basado en XFCE 4.20, Polybar, Plank y Wine/DXVK/VKD3D para ejecutar archivos .exe y .msi con doble clic sin usar la terminal." />
+  <meta name="keywords" content="Winnux, Winnex, Winnux OS, Winnux Linux, ejecutar exe en Linux, entorno grafico ligero Linux, Wine DXVK VKD3D, XFCE 4.20" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://plumst-37.github.io/Winnux/" />
 
-  <!-- SEO & POSICIONAMIENTO EN GOOGLE -->
-  <title>Winnux | Abre programas y juegos de Windows en Linux</title>
-  <meta name="description" content="Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.">
-  <meta name="author" content="Reinaldo Liendo (@Plumst-37)">
-  <meta name="application-name" content="Winnux">
-  <meta name="apple-mobile-web-app-title" content="Winnux">
-  <meta name="google-site-verification" content="google26969b2edde5bfd4">
-  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-  <link rel="canonical" href="https://winnux.pages.dev/">
-
-  <!-- OPEN GRAPH -->
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://winnux.pages.dev/">
-  <meta property="og:title" content="Winnux | Abre programas y juegos de Windows en Linux">
-  <meta property="og:description" content="Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.">
-  <meta property="og:site_name" content="Winnux">
-  <meta property="og:locale" content="es_CL">
-
-  <meta property="og:image" content="https://winnux.pages.dev/assets/winnux-hero.svg">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Winnux y el panel de compatibilidad de aplicaciones de Windows">
-
-  <!-- TWITTER CARDS -->
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Winnux | Abre programas y juegos de Windows en Linux">
-  <meta name="twitter:description" content="Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.">
-
-  <meta name="twitter:image" content="https://winnux.pages.dev/assets/winnux-hero.svg">
-  <meta name="twitter:image:alt" content="Winnux y el panel de compatibilidad de aplicaciones de Windows">
-  <meta name="theme-color" content="#0b1020">
-
-  <!-- FAVICON & TIPOGRAFÍAS -->
-  <link rel="icon" type="image/svg+xml" sizes="any" href="winnux-logo.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Winnux (Winnex) — Escritorio Linux Rápido, Elegante y Compatible con Windows" />
+  <meta property="og:description" content="Instala Winnux en 1 comando en Debian, Ubuntu, Arch, Fedora u openSUSE. Ejecuta apps y juegos .exe con doble clic, perfiles verificados y Centro de Acción QML." />
+  <meta property="og:url" content="https://plumst-37.github.io/Winnux/" />
+  <meta property="og:image" content="https://plumst-37.github.io/Winnux/images/desktop-dark.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Winnux (Winnex) — Linux Ligero + Apps Windows" />
+  <meta name="twitter:description" content="XFCE 4.20 + Polybar + Plank + Wine/DXVK/VKD3D con doble clic gráfico para .exe y 38+ perfiles verificados." />
+  <meta name="twitter:image" content="https://plumst-37.github.io/Winnux/images/desktop-dark.png" />
 
   <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "WebSite",
-      "@id": "https://winnux.pages.dev/#website",
-      "url": "https://winnux.pages.dev/",
-      "name": "Winnux",
-      "inLanguage": "es"
-    },
-    {
-      "@type": "SoftwareApplication",
-      "@id": "https://winnux.pages.dev/#software",
-      "name": "Winnux",
-      "url": "https://winnux.pages.dev/",
-      "description": "Winnux integra XFCE y Wine en tu distribución Linux. Abre archivos .exe y .msi con doble clic, consulta perfiles por juego y compara DXVK con WineD3D.",
-      "operatingSystem": "Linux",
-      "applicationCategory": "UtilitiesApplication",
-      "image": "https://winnux.pages.dev/assets/winnux-hero.svg",
-      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
-      "sameAs": "https://github.com/Plumst-37/Winnux",
-      "offers": {
-        "@type": "Offer",
-        "price": 0,
-        "priceCurrency": "USD"
-      }
-    }
-  ]
-}
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Winnux",
+    "alternateName": ["Winnex", "Winnux OS"],
+    "operatingSystem": "Linux (Debian, Ubuntu, Arch, Fedora, openSUSE)",
+    "applicationCategory": "DesktopEnvironment",
+    "url": "https://plumst-37.github.io/Winnux/",
+    "screenshot": "https://plumst-37.github.io/Winnux/images/desktop-dark.png",
+    "codeRepository": "https://github.com/Plumst-37/Winnux",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "description": "Entorno de escritorio Linux ultraligero basado en XFCE 4.20 con soporte gráfico en doble clic para programas y juegos Windows (.exe/.msi) mediante Wine, DXVK y VKD3D."
+  }
   </script>
+
+  <style>
+    :root {
+      --bg: #070a12;
+      --surface: rgba(15, 23, 42, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --indigo: #818cf8;
+      --emerald: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+    .aurora {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(60% 50% at 80% 15%, rgba(56, 189, 248, 0.18), transparent 70%),
+        radial-gradient(50% 45% at 15% 80%, rgba(99, 102, 241, 0.16), transparent 70%);
+      animation: drift 14s ease-in-out infinite alternate;
+    }
+    @keyframes drift {
+      0% { transform: scale(1) translateY(0); }
+      100% { transform: scale(1.06) translateY(-18px); }
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 20px 0; border-bottom: 1px solid var(--border);
+    }
+    .logo { display: flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: 3px; font-size: 1.05rem; }
+    .logo-badge {
+      width: 34px; height: 34px; border-radius: 50%;
+      border: 1.5px solid var(--cyan); display: grid; place-items: center;
+      background: rgba(56, 189, 248, 0.12); color: #e0f2fe; font-weight: 700;
+    }
+    nav { display: flex; gap: 22px; align-items: center; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 0.92rem; transition: color .2s; }
+    nav a:hover { color: var(--text); }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 20px; border-radius: 10px; font-weight: 600; font-size: 0.92rem;
+      text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: all .2s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8, #6366f1); color: #fff;
+      box-shadow: 0 8px 28px rgba(56, 189, 248, 0.28);
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgba(56, 189, 248, 0.4); }
+    .btn-ghost { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .btn-ghost:hover { border-color: var(--cyan); }
+
+    .hero { text-align: center; padding: 72px 0 44px; }
+    .pill {
+      display: inline-block; padding: 6px 14px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #bae6fd; font-size: 0.82rem; font-weight: 600; margin-bottom: 18px;
+    }
+    h1 {
+      font-size: clamp(2.3rem, 5vw, 3.6rem); font-weight: 800; letter-spacing: -0.02em; line-height: 1.12;
+      background: linear-gradient(to right, #f8fafc, #bae6fd, #a5b4fc);
+      -webkit-background-clip: text; color: transparent; margin-bottom: 16px;
+    }
+    .hero p { max-width: 720px; margin: 0 auto 28px; color: var(--muted); font-size: 1.08rem; }
+    .cta-row { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; margin-bottom: 28px; }
+
+    .install-box {
+      max-width: 740px; margin: 0 auto; background: rgba(10, 14, 24, 0.9);
+      border: 1px solid var(--border); border-radius: 14px; padding: 13px 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88rem; color: #7dd3fc;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      background: rgba(56, 189, 248, 0.14); color: #e0f2fe; border: 1px solid rgba(56, 189, 248, 0.32);
+      padding: 6px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; flex-shrink: 0;
+    }
+
+    /* Interactive Screenshot Showcase */
+    .showcase { margin: 48px 0 60px; }
+    .section-head { text-align: center; margin-bottom: 26px; }
+    .section-head h2 { font-size: 1.9rem; font-weight: 700; margin-bottom: 8px; }
+    .section-head p { color: var(--muted); font-size: 0.98rem; }
+    .tabs { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+    .tab-btn {
+      background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+      padding: 9px 18px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 0.9rem;
+      transition: all .2s;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.16); color: #f8fafc; border-color: var(--cyan);
+      box-shadow: 0 4px 18px rgba(56, 189, 248, 0.2);
+    }
+    .frame {
+      background: rgba(10, 14, 24, 0.85); border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 18px; padding: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .frame img {
+      width: 100%; height: auto; display: block; border-radius: 12px;
+    }
+    .frame-caption {
+      text-align: center; color: var(--muted); font-size: 0.9rem; padding: 12px 6px 4px;
+    }
+
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px; padding: 26px; border-radius: 16px;
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border); margin-bottom: 52px;
+      text-align: center;
+    }
+    .stat strong { display: block; font-size: 1.8rem; color: var(--cyan); }
+    .stat span { color: var(--muted); font-size: 0.88rem; }
+
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 18px; margin-bottom: 56px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px; backdrop-filter: blur(12px); transition: transform .25s, border-color .25s;
+    }
+    .card:hover { transform: translateY(-4px); border-color: rgba(56, 189, 248, 0.45); }
+    .card h3 { font-size: 1.06rem; margin-bottom: 8px; color: #f1f5f9; }
+    .card p { font-size: 0.92rem; color: var(--muted); }
+
+    .bench {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 26px; margin-bottom: 56px; overflow-x: auto;
+    }
+    .bench h2 { font-size: 1.45rem; margin-bottom: 6px; }
+    .bench p { color: var(--muted); font-size: 0.92rem; margin-bottom: 18px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+    th { color: #cbd5e1; font-weight: 600; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    td strong { color: var(--cyan); }
+
+    footer {
+      border-top: 1px solid var(--border); padding: 28px 0 42px;
+      text-align: center; color: var(--muted); font-size: 0.88rem;
+    }
+    @media (max-width: 680px) {
+      nav a:not(.btn) { display: none; }
+    }
+  </style>
 </head>
 <body>
-
-  <!-- Fondo Ambiental -->
-  <div class="bg-grid-pattern" aria-hidden="true"></div>
-  <div class="bg-aurora" aria-hidden="true">
-    <div class="aurora-orb orb-1"></div>
-    <div class="aurora-orb orb-2"></div>
-  </div>
-
-  <!-- NAVEGACIÓN SUPERIOR -->
-  <header class="navbar" id="top-navbar">
-    <div class="nav-container">
-      <a href="#" class="brand" aria-label="Inicio Winnux">
-        <img class="brand-logo" src="winnux-logo.svg" alt="" width="40" height="40">
-        <span class="brand-title">WINNUX</span>
-      </a>
-
-      <nav class="nav-menu" id="nav-menu">
-        <a href="#caracteristicas" class="nav-link">Características</a>
-        <a href="#benchmarks" class="nav-link">Benchmarks</a>
-        <a href="#comparativa" class="nav-link">Comparativa</a>
-        <a href="#atajos" class="nav-link">Atajos</a>
-        <a href="#comunidad" class="nav-link">Comunidad</a>
-        <a href="#donaciones" class="nav-link">Apoyar</a>
+  <div class="aurora"></div>
+  <div class="container">
+    <header>
+      <div class="logo"><span class="logo-badge">W</span> WINNUX</div>
+      <nav>
+        <a href="#galeria">Capturas</a>
+        <a href="#caracteristicas">Funciones</a>
+        <a href="#fps">Rendimiento</a>
+        <a href="https://github.com/Plumst-37/Winnux" class="btn btn-ghost">GitHub</a>
       </nav>
+    </header>
 
-      <div class="nav-actions">
-        <a href="https://github.com/Plumst-37/Winnux" target="_blank" rel="noopener noreferrer" class="btn btn-ghost" title="Ver repositorio en GitHub">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-          </svg>
-          <span>GitHub</span>
-        </a>
-        <a href="#instalacion" class="btn btn-primary btn-sm">
-          <span>Instalar</span>
-        </a>
+    <section class="hero">
+      <span class="pill">XFCE 4.20 + Polybar + Plank + Wine / DXVK / VKD3D</span>
+      <h1>Tu escritorio Linux rápido, elegante y listo para apps Windows</h1>
+      <p>
+        <strong>Winnux</strong> (conocido también como <strong>Winnex</strong>) une un entorno de escritorio ultraligero
+        con ejecución gráfica en doble clic para programas y juegos <code>.exe</code> y <code>.msi</code>, escáner PE automático y Centro de Acción QML.
+      </p>
+      <div class="cta-row">
+        <a href="https://github.com/Plumst-37/Winnux" class="btn btn-primary">Ver en GitHub</a>
+        <a href="#galeria" class="btn btn-ghost">Ver Capturas Reales</a>
       </div>
-
-      <button class="nav-toggle" id="nav-toggle" aria-controls="nav-menu" aria-label="Abrir menú" aria-expanded="false">
-        <span></span>
-        <span></span>
-        <span></span>
-      </button>
-    </div>
-  </header>
-
-  <a class="skip-link" href="#contenido">Ir al contenido</a>
-  <main id="contenido">
-    <!-- HERO SECTION -->
-    <section class="hero-section">
-      <div class="container hero-container">
-
-        <div class="hero-showcase">
-          <div class="hero-copy">
-            <p class="hero-kicker">Escritorio XFCE para Linux</p>
-            <h1 class="hero-title">Tus apps de Windows, <span class="gradient-text">en Linux</span></h1>
-            <p class="hero-description">Abre archivos <code>.exe</code> y <code>.msi</code> con doble clic. Winnux integra Wine con tu escritorio y te ayuda a ajustar el motor gráfico y medir los FPS de cada juego.</p>
-            <div class="hero-actions">
-              <a class="btn btn-primary" href="#instalacion">Instalar Winnux</a>
-              <a class="btn btn-ghost" href="#benchmarks">Ver pruebas de rendimiento</a>
-            </div>
-          </div>
-          <figure class="hero-preview">
-            <div class="preview-heading"><img src="winnux-logo.svg" width="24" height="24" alt="">Configuración de Winnux</div>
-            <div class="preview-stage"><img id="preview-image" src="compatibilidad.webp" width="860" height="620" alt="Motor Wine, DXVK y configuración por programa" fetchpriority="high"></div>
-            <figcaption>
-              <nav class="preview-controls" aria-label="Vistas de configuración">
-                <a href="compatibilidad.webp" data-caption="Motor Wine, DXVK y configuración por programa" aria-current="true">Windows</a>
-                <a href="apariencia.webp" data-caption="Tema, posición de la barra y fondo de pantalla">Apariencia</a>
-                <a href="pantallas.webp" data-caption="Brillo, luz nocturna y orden de los monitores">Pantallas</a>
-              </nav>
-              <p aria-live="polite"><span id="preview-caption">Motor Wine, DXVK y configuración por programa</span> · <a id="preview-full" href="compatibilidad.webp" target="_blank" rel="noopener">Ampliar</a></p>
-            </figcaption>
-          </figure>
-        </div>
-
-        <!-- INSTALADOR INTERACTIVO EN 1 LÍNEA -->
-        <div class="terminal-container" id="instalacion">
-          <div class="terminal-bar">
-            <div class="terminal-controls">
-              <span class="ctrl-dot ctrl-close"></span>
-              <span class="ctrl-dot ctrl-min"></span>
-              <span class="ctrl-dot ctrl-max"></span>
-            </div>
-            <div class="terminal-heading">winnux — instalación en 1 línea</div>
-            <div class="terminal-spacer"></div>
-          </div>
-
-          <div class="terminal-content">
-            <div class="distro-bar">
-              <span class="distro-title">Distribución:</span>
-              <div class="distro-buttons">
-                <button class="distro-btn active" data-cmd="curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash">Universal (1 Línea)</button>
-                <button class="distro-btn" data-cmd="git clone https://github.com/Plumst-37/Winnux.git Winnux && cd Winnux && ./install.sh">Clonar Manual</button>
-              </div>
-            </div>
-
-            <div class="code-line">
-              <span class="code-comment"># 1. Instala Winnux en Debian, Ubuntu, Mint, Arch, Fedora u openSUSE:</span>
-              <div class="code-box">
-                <span class="code-prompt">$</span>
-                <span class="code-text" id="install-cmd">curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash</span>
-                <button class="btn-copy" id="copy-btn" aria-label="Copiar comando de instalación">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  </svg>
-                  <span id="copy-label">Copiar</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="code-line">
-              <span class="code-comment"># 2. Cierra sesión, selecciona "Winnux" y abre tus .exe con doble clic.</span>
-              <div class="code-box code-box-secondary">
-                <span class="code-prompt">$</span>
-                <span class="code-text code-bold" id="run-cmd">winnux-win-run juego.exe</span>
-                <button class="btn-copy" id="copy-run-btn" aria-label="Copiar comando de ejecución">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  </svg>
-                  <span id="copy-run-label">Copiar</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- MÉTRICAS REALES -->
-        <div class="metrics-grid">
-          <div class="metric-item">
-            <span class="metric-val">XFCE 4.20</span>
-            <span class="metric-label">Base del escritorio</span>
-          </div>
-          <div class="metric-divider"></div>
-          <div class="metric-item">
-            <span class="metric-val">38</span>
-            <span class="metric-label">Perfiles en el catálogo</span>
-          </div>
-          <div class="metric-divider"></div>
-          <div class="metric-item">
-            <span class="metric-val">Doble Clic</span>
-            <span class="metric-label">Archivos .EXE y .MSI</span>
-          </div>
-          <div class="metric-divider"></div>
-          <div class="metric-item">
-            <span class="metric-val">4 gestores</span>
-            <span class="metric-label">APT, Pacman, DNF y Zypper</span>
-          </div>
-        </div>
-
+      <div class="install-box">
+        <code id="cmd">curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash</code>
+        <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('cmd').innerText); this.innerText='¡Copiado!';">Copiar</button>
       </div>
     </section>
 
-    <!-- CARACTERÍSTICAS DEL ENTORNO -->
-    <section class="section" id="caracteristicas">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-tag">Entorno Completo</span>
-          <h2 class="title">Un Escritorio Pensado para Productividad y Gaming</h2>
-          <p class="subtitle">Todo integrado de serie para que no tengas que configurar Wine ni paneles manualmente.</p>
-        </div>
-
-        <div class="pillars-grid">
-          <div class="pillar-card">
-            <div class="pillar-icon-svg">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-              </svg>
-            </div>
-            <h3 class="pillar-title">Doble clic en .exe y .msi</h3>
-            <p class="pillar-desc">
-              <code>winnux-win-run</code> abre el panel de compatibilidad y puede sugerir una versión de Windows. Si un perfil indica dependencias, el panel ofrece instalarlas.
-            </p>
-          </div>
-
-          <div class="pillar-card">
-            <div class="pillar-icon-svg">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-              </svg>
-            </div>
-            <h3 class="pillar-title">Escáner PE + Alertas Anti-Cheat</h3>
-            <p class="pillar-desc">
-              <code>winnux-compat-check</code> inspecciona ejecutables y carpetas antes de instalar para detectar DirectX 8–12, motores Unreal/Unity y anti-cheats de kernel Ring-0.
-            </p>
-          </div>
-
-          <div class="pillar-card">
-            <div class="pillar-icon-svg">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="6" width="20" height="12" rx="2"></rect>
-                <path d="M6 12h4"></path>
-                <path d="M8 10v4"></path>
-                <circle cx="17" cy="10" r="1"></circle>
-                <circle cx="15" cy="13" r="1"></circle>
-              </svg>
-            </div>
-            <h3 class="pillar-title">Centro de Acción QML &amp; Auto-Hide</h3>
-            <p class="pillar-desc">
-              Barra Polybar con acceso rápido a Wi-Fi, Bluetooth, brillo, volumen, luz nocturna y energía.
-            </p>
-          </div>
+    <section id="galeria" class="showcase">
+      <div class="section-head">
+        <h2>Explora el escritorio actualizado de Winnux</h2>
+        <p>Capturas reales en Debian 13 con XFCE 4.20, Polybar, Plank Winnux-Glass y Centro de Acción QML.</p>
+      </div>
+      <div class="tabs">
+        <button class="tab-btn active" onclick="showShot('desktop', this)">Escritorio Principal</button>
+        <button class="tab-btn" onclick="showShot('control', this)">Centro de Acción (Wi-Fi / Brillo / BT)</button>
+        <button class="tab-btn" onclick="showShot('settings', this)">Configuración de Winnux</button>
+      </div>
+      <div class="frame">
+        <img id="shot-img" src="images/desktop-dark.png" alt="Escritorio Winnux actualizado" />
+        <div id="shot-cap" class="frame-caption">
+          Escritorio Winnux con fondo aurora 1080p, dock superior Winnux-Glass y barra inferior Polybar al ras.
         </div>
       </div>
     </section>
 
-    <!-- BENCHMARKS REALES MEDIDOS -->
-    <section class="section section-dark" id="benchmarks">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-tag">Pruebas de Rendimiento Reales</span>
-          <h2 class="title">FPS y Frametimes Medidos en Hardware Real</h2>
-          <p class="subtitle">Capturas verificadas con <code>winnux-frametimes.py</code> y MangoHud comparando DXVK frente a WineD3D.</p>
-        </div>
+    <section class="stats">
+      <div class="stat"><strong>~256 MB</strong><span>Consumo mínimo en reposo</span></div>
+      <div class="stat"><strong>38+</strong><span>Perfiles verificados de juegos/apps</span></div>
+      <div class="stat"><strong>1 Clic</strong><span>Instalación de VC++ / DirectX / .NET</span></div>
+      <div class="stat"><strong>5 Distros</strong><span>Debian, Ubuntu, Arch, Fedora, openSUSE</span></div>
+    </section>
 
-        <div class="benchmark-container">
-          <div class="benchmark-card-head">
-            <div class="benchmark-title-group">
-              <span class="benchmark-metric-tag">Direct3D 11 · UNIGINE Heaven 4.0 (720p)</span>
-              <h3 class="benchmark-card-title">DXVK vs WineD3D en NVIDIA MX130</h3>
-              <p class="benchmark-card-desc">Ventana de 1280 × 720, calidad baja. Las barras muestran FPS medios en el mismo tramo de la escena.</p>
-            </div>
-          </div>
-
-          <div class="benchmark-rows">
-            <div class="bench-row vessel-bench-row">
-              <div class="bench-col-name">
-                <span class="bench-name">NVIDIA MX130 · DXVK</span>
-                <span class="bench-pill bench-pill-best">p99: 19,0 ms</span>
-              </div>
-              <div class="bench-col-track">
-                <div class="bench-fill bench-fill-vessel" style="width: 100%;"></div>
-              </div>
-              <div class="bench-col-stat">
-                <span class="stat-highlight">87,3 FPS</span>
-              </div>
-            </div>
-
-            <div class="bench-row">
-              <div class="bench-col-name">
-                <span class="bench-name">NVIDIA MX130 · WineD3D</span>
-                <span class="bench-pill bench-pill-heavy">p99: 49,4 ms</span>
-              </div>
-              <div class="bench-col-track">
-                <div class="bench-fill bench-fill-lutris" style="width: 50%;"></div>
-              </div>
-              <div class="bench-col-stat">
-                <span class="stat-dim">44,1 FPS</span>
-              </div>
-            </div>
-
-            <div class="bench-row">
-              <div class="bench-col-name">
-                <span class="bench-name">Intel UHD 620 · DXVK (540p)</span>
-                <span class="bench-pill bench-pill-heavy">p99: 39,9 ms</span>
-              </div>
-              <div class="bench-col-track">
-                <div class="bench-fill bench-fill-bottles" style="width: 58%;"></div>
-              </div>
-              <div class="bench-col-stat">
-                <span class="stat-dim">50,2 FPS</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="scorecard-wrapper">
-          <table class="scorecard-table">
-            <thead>
-              <tr>
-                <th class="th-crit">Prueba Real Ejecutada</th>
-                <th class="th-vessel">
-                  <div class="vessel-badge-head">
-                    <span class="vessel-title-bold">Winnux (DXVK / GameMode)</span>
-                    <span class="rec-chip">Verificado</span>
-                  </div>
-                </th>
-                <th class="th-comp">Motor Estándar (WineD3D / Sin GameMode)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="td-crit">
-                  <strong>Direct3D 9 (Chocolate Doom · MX130)</strong>
-                  <small>Resolución 720p</small>
-                </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">286 FPS · p99 22,3 ms</span></td>
-                <td class="td-comp">178 FPS · p99 28,8 ms</td>
-              </tr>
-              <tr>
-                <td class="td-crit">
-                  <strong>Direct3D 9 (Chocolate Doom · Intel UHD 620)</strong>
-                  <small>Resolución 720p</small>
-                </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">367 FPS · p99 6,3 ms</span></td>
-                <td class="td-comp">303 FPS · p99 28,3 ms</td>
-              </tr>
-              <tr>
-                <td class="td-crit">
-                  <strong>Estabilidad de Fotogramas (GameMode)</strong>
-                  <small>Tirones &gt;50 ms en Intel UHD 620</small>
-                </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">0 de 734 fotogramas &gt;50 ms en el tramo medido (56,6 FPS)</span></td>
-                <td class="td-comp">21–44 tirones (47,5–52,5 FPS)</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+    <section id="caracteristicas" class="grid">
+      <div class="card">
+        <h3>Doble clic nativo en .EXE / .MSI</h3>
+        <p>Extrae el icono del binario, recomienda Windows 10/7/XP y configura DXVK o VKD3D automáticamente sin abrir la terminal.</p>
+      </div>
+      <div class="card">
+        <h3>Escáner PE y alertas Anti-Cheat</h3>
+        <p>Inspecciona ejecutables y carpetas antes de instalar para detectar DirectX 8–12, Unreal/Unity, dependencias faltantes y anti-cheats de kernel.</p>
+      </div>
+      <div class="card">
+        <h3>Centro de Acción QML</h3>
+        <p>Un clic en el indicador Wi-Fi de la barra abre Wi-Fi, Bluetooth, Brillo, Volumen, Luz Nocturna y perfiles de energía.</p>
+      </div>
+      <div class="card">
+        <h3>Comparador DXVK vs WineD3D</h3>
+        <p>Mide FPS medios y frametimes p99 con MangoHud y elige automáticamente el motor gráfico más rápido en tu GPU.</p>
       </div>
     </section>
 
-    <!-- COMPARATIVA DE ARQUITECTURA -->
-    <section class="section" id="comparativa">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-tag">Comparativa de Ecosistema</span>
-          <h2 class="title">Winnux, Lutris, Bottles y Steam con Proton</h2>
-          <p class="subtitle">Compara el flujo de instalación y el tipo de integración que ofrece cada opción.</p>
-        </div>
-
-        <div class="scorecard-wrapper">
-          <table class="scorecard-table">
-            <thead>
-              <tr>
-                <th class="th-crit">Criterio</th>
-                <th class="th-vessel">
-                  <div class="vessel-badge-head">
-                    <span class="vessel-title-bold">Winnux</span>
-                    <span class="rec-chip">Entorno Completo</span>
-                  </div>
-                </th>
-                <th class="th-comp">Lutris / Bottles</th>
-                <th class="th-comp">Steam + Proton</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="td-crit">
-                  <strong>Instalación</strong>
-                  <small>Punto de partida</small>
-                </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">Sesión sobre tu Linux actual</span></td>
-                <td class="td-comp">Aplicaciones para Linux</td>
-                <td class="td-comp">Cliente Steam para Linux</td>
-              </tr>
-              <tr>
-                <td class="td-crit">
-                  <strong>Doble clic en .EXE / .MSI</strong>
-                  <small>Desde el gestor de archivos</small>
-                </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">Gestor de archivos + análisis PE</span></td>
-                <td class="td-comp">Desde el lanzador o entorno elegido</td>
-                <td class="td-comp">Desde la biblioteca de Steam</td>
-              </tr>
-              <tr>
-                <td class="td-crit">
-                  <strong>Entorno de Escritorio</strong>
-                  <small>Integración con Linux</small>
-                </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">XFCE 4.20 + Polybar</span></td>
-                <td class="td-comp">Usan el escritorio instalado</td>
-                <td class="td-comp">Usa el escritorio instalado</td>
-              </tr>
-              <tr>
-                <td class="td-crit">
-                  <strong>Ajustes por juego</strong>
-                  <small>Gestión de compatibilidad</small>
-                </td>
-                <td class="td-vessel"><span class="chip-score chip-emerald">Perfiles y pruebas de FPS</span></td>
-                <td class="td-comp">Motor y dependencias por entorno</td>
-                <td class="td-comp">Versión de Proton por título</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+    <section id="fps" class="bench">
+      <h2>Rendimiento Real (FPS y Frametimes)</h2>
+      <p>Mediciones reales en hardware modesto (Intel UHD 620 / NVIDIA MX130) con UNIGINE Heaven 4.0 y Chocolate Doom 3.1.0.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Escena / GPU</th>
+            <th>Motor</th>
+            <th>Resolución</th>
+            <th>FPS Medios</th>
+            <th>p99</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>UNIGINE Heaven 4.0 · NVIDIA MX130</td>
+            <td><strong>DXVK</strong></td>
+            <td>1280 × 720</td>
+            <td><strong>87,3 FPS</strong></td>
+            <td><strong>19,0 ms</strong></td>
+          </tr>
+          <tr>
+            <td>UNIGINE Heaven 4.0 · NVIDIA MX130</td>
+            <td>WineD3D</td>
+            <td>1280 × 720</td>
+            <td>44,1 FPS</td>
+            <td>49,4 ms</td>
+          </tr>
+          <tr>
+            <td>UNIGINE Heaven 4.0 · Intel UHD 620</td>
+            <td><strong>DXVK</strong></td>
+            <td>960 × 540</td>
+            <td><strong>50,2 FPS</strong></td>
+            <td><strong>39,9 ms</strong></td>
+          </tr>
+          <tr>
+            <td>Chocolate Doom (D3D9) · Intel UHD 620</td>
+            <td><strong>DXVK</strong></td>
+            <td>1280 × 720</td>
+            <td><strong>367 FPS</strong></td>
+            <td><strong>6,3 ms</strong></td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
-    <!-- ATAJOS DE TECLADO Y DISTRIBUCIONES -->
-    <section class="section section-dark" id="atajos">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-tag">Productividad Familiar</span>
-          <h2 class="title">Atajos de Teclado y Compatibilidad Universal</h2>
-          <p class="subtitle">Compatible con Debian, Ubuntu, Linux Mint, Pop!_OS, Zorin, Arch, Manjaro, EndeavourOS, CachyOS, Fedora, Nobara y openSUSE.</p>
-        </div>
-
-        <div class="scorecard-wrapper">
-          <table class="scorecard-table">
-            <thead>
-              <tr>
-                <th class="th-crit">Atajo en Winnux</th>
-                <th class="th-vessel">Acción en el Escritorio</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td class="td-crit"><code>Win</code></td><td class="td-vessel">Abrir menú de aplicaciones y buscador</td></tr>
-              <tr><td class="td-crit"><code>Win + E</code></td><td class="td-vessel">Explorador de archivos (GNOME Files)</td></tr>
-              <tr><td class="td-crit"><code>Win + D</code></td><td class="td-vessel">Mostrar u ocultar escritorio</td></tr>
-              <tr><td class="td-crit"><code>Win + Flechas</code></td><td class="td-vessel">Acoplar, maximizar o minimizar ventanas</td></tr>
-              <tr><td class="td-crit"><code>Win + I</code></td><td class="td-vessel">Abrir configuración del sistema</td></tr>
-              <tr><td class="td-crit"><code>Ctrl + Shift + Esc</code></td><td class="td-vessel">Administrador de tareas</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- COMUNIDAD Y MURO DE PRUEBAS -->
-    <section class="section" id="comunidad">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-tag">Comunidad Abierta</span>
-          <h2 class="title">Muro de Experiencias y Pruebas</h2>
-          <p class="subtitle">Comparte cómo corre Winnux en tu distribución Linux y hardware.</p>
-        </div>
-
-        <div class="community-grid">
-          <div class="review-form-card">
-            <h3 class="form-title">Comparte tu Prueba</h3>
-            <p class="form-subtitle">Deja tu opinión sobre la fluidez o compatibilidad de programas y juegos.</p>
-
-            <form id="comment-form" onsubmit="enviarComentario(event)">
-              <div class="field-group">
-                <label for="c-author">Nombre o Usuario</label>
-                <input type="text" id="c-author" placeholder="Ej: Alex_Linux" required maxlength="40">
-              </div>
-
-              <div class="field-group">
-                <label for="c-hardware">App/Juego y Distro probada</label>
-                <input type="text" id="c-hardware" placeholder="Ej: Debian 13 + NVIDIA MX130" required maxlength="60">
-              </div>
-
-              <div class="field-group">
-                <label>Calificación de Fluidez</label>
-                <div class="star-rating" id="star-rating">
-                  <button type="button" class="star-btn active" data-val="1" aria-label="1 estrella">★</button>
-                  <button type="button" class="star-btn active" data-val="2" aria-label="2 estrellas">★</button>
-                  <button type="button" class="star-btn active" data-val="3" aria-label="3 estrellas">★</button>
-                  <button type="button" class="star-btn active" data-val="4" aria-label="4 estrellas">★</button>
-                  <button type="button" class="star-btn active" data-val="5" aria-label="5 estrellas">★</button>
-                  <span class="rating-text" id="rating-label">5/5 Excelente</span>
-                </div>
-              </div>
-
-              <div class="field-group">
-                <label for="c-message">Tu Opinión Técnica</label>
-                <textarea id="c-message" rows="3" placeholder="¿Qué tal el doble clic en .exe y el consumo de RAM?" required maxlength="300"></textarea>
-              </div>
-
-              <button type="submit" class="btn btn-primary btn-full">
-                <span>Publicar Reseña en este Navegador</span>
-              </button>
-            </form>
-          </div>
-
-          <div class="review-wall-card">
-            <div class="wall-header-row">
-              <span class="wall-title">Reseñas Registradas</span>
-              <span class="wall-status">Verificación Abierta</span>
-            </div>
-
-            <div class="comments-list" id="comments-list"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- DONACIONES -->
-    <section class="section section-dark" id="donaciones">
-      <div class="container container-sm">
-        <div class="patron-card">
-          <div class="patron-header">
-            <span class="section-tag">Desarrollo Abierto</span>
-            <h2 class="title">Apoya el Desarrollo de Winnux</h2>
-            <p class="subtitle">
-              Winnux es software libre (GPLv3) mantenido por <strong>Reinaldo Liendo</strong> (<a href="https://github.com/Plumst-37" target="_blank" rel="noopener noreferrer">@Plumst-37</a>). Tu aporte financia hardware de pruebas AMD/Intel y el dominio oficial del proyecto.
-            </p>
-          </div>
-
-          <div class="patron-meter">
-            <div class="meter-labels">
-              <span class="meter-current" id="amount-text">$0 USD</span>
-              <span class="meter-goal">Objetivo: $1,000 USD</span>
-            </div>
-            <div class="meter-track">
-              <div class="meter-fill" id="progress-fill" style="width: 0%;"></div>
-            </div>
-            <span class="meter-note" id="percent-label">Campaña recién abierta • 0.0% alcanzado</span>
-          </div>
-
-          <div class="patron-buttons">
-            <button class="patron-btn" onclick="abrirModalPago('paypal')">
-              <span class="patron-btn-icon">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                  <path d="M7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944 3.72a.78.78 0 0 1 .77-.655h6.634c3.486 0 5.617 1.688 5.176 5.093-.323 2.502-1.897 3.992-4.148 4.417 1.954.544 2.766 2.062 2.378 4.675-.436 2.936-2.527 4.087-5.992 4.087H7.076z"/>
-                </svg>
-              </span>
-              <div class="patron-btn-text">
-                <strong>PayPal / Tarjeta</strong>
-                <small>Donación protegida</small>
-              </div>
-              <span class="btn-chevron">→</span>
-            </button>
-
-            <button class="patron-btn" onclick="abrirModalPago('github')">
-              <span class="patron-btn-icon">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-                </svg>
-              </span>
-              <div class="patron-btn-text">
-                <strong>GitHub Sponsors</strong>
-                <small>Mecenazgo verificado</small>
-              </div>
-              <span class="btn-chevron">→</span>
-            </button>
-
-            <button class="patron-btn" onclick="abrirModalPago('crypto')">
-              <span class="patron-btn-icon">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <path d="M12 6v12M8 10h8M8 14h6"></path>
-                </svg>
-              </span>
-              <div class="patron-btn-text">
-                <strong>Criptomonedas</strong>
-                <small>USDT (TRC-20) / BTC</small>
-              </div>
-              <span class="btn-chevron">→</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-    <section class="section" id="preguntas">
-      <div class="container container-sm">
-        <div class="section-heading">
-          <h2 class="title">Preguntas frecuentes sobre Winnux</h2>
-        </div>
-        <div class="faq-list">
-          <details>
-            <summary>¿Cómo abro un archivo .exe o .msi en Linux con Winnux?</summary>
-            <p><a href="#instalacion">Instala Winnux</a> en tu distribución y elige la sesión Winnux al iniciar. Abre el archivo desde el gestor de archivos, revisa la versión de Windows y el motor sugeridos y pulsa <strong>Guardar e Iniciar</strong>.</p>
-          </details>
-          <details>
-            <summary>¿Funcionan todos los juegos de Windows?</summary>
-            <p>La compatibilidad depende del juego, el controlador gráfico y los requisitos del título. El panel puede detectar algunas dependencias y avisar de sistemas antitrampas conocidos. Consulta las <a href="#benchmarks">pruebas de rendimiento</a> para ver qué se midió y en qué equipo.</p>
-          </details>
-          <details>
-            <summary>¿Cómo sé qué motor gráfico va mejor en mi equipo?</summary>
-            <p>Si el panel ofrece <strong>Medir y elegir el motor</strong>, repite la misma escena con DXVK y WineD3D. Winnux muestra los FPS medios, el p99 de tiempo de fotograma y la GPU registrada en cada pasada.</p>
-          </details>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <dialog id="payment-modal" class="clean-dialog">
-    <div class="dialog-card">
-      <div class="dialog-header">
-        <h3 class="dialog-title" id="modal-title">Apoyar a Winnux</h3>
-        <button class="dialog-close" onclick="cerrarModalPago()">&times;</button>
-      </div>
-      <div class="dialog-body" id="modal-body-content"></div>
-    </div>
-  </dialog>
-
-  <div id="toast-notify" class="toast-notify" role="alert" aria-live="polite">
-    <span class="toast-icon">✓</span>
-    <span class="toast-message" id="toast-msg">Copiado al portapapeles</span>
+    <footer>
+      Winnux (Winnex) · Código abierto bajo licencia GPLv3 · <a href="https://github.com/Plumst-37/Winnux" style="color:#7dd3fc;">github.com/Plumst-37/Winnux</a>
+    </footer>
   </div>
 
-  <footer class="footer">
-    <div class="container footer-container">
-      <div class="footer-brand">
-        <div class="brand-row">
-          <img class="brand-logo" src="winnux-logo.svg" alt="" width="40" height="40">
-          <span class="brand-title">WINNUX</span>
-        </div>
-        <p class="footer-license">
-          Software libre bajo licencia <strong>GNU General Public License v3.0 (GPLv3)</strong>.<br>
-          Creado por Reinaldo Liendo (<a href="https://github.com/Plumst-37" target="_blank" rel="noopener noreferrer">@Plumst-37</a>).
-        </p>
-      </div>
-
-      <div class="footer-links">
-        <a href="#caracteristicas">Características</a>
-        <a href="#benchmarks">Benchmarks</a>
-        <a href="#comparativa">Comparativa</a>
-        <a href="#instalacion">Instalación</a>
-        <a href="#donaciones">Apoyar</a>
-        <a href="https://github.com/Plumst-37/Winnux" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </div>
-    </div>
-  </footer>
-
-  <script src="script.js" defer></script>
+  <script>
+    const shots = {
+      desktop: {
+        src: "images/desktop-dark.png",
+        alt: "Escritorio Winnux actualizado",
+        cap: "Escritorio Winnux con fondo aurora 1080p, dock superior Winnux-Glass y barra inferior Polybar al ras."
+      },
+      control: {
+        src: "images/control-center.png",
+        alt: "Centro de Acción QML de Winnux",
+        cap: "Centro de Acción QML: Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, Volumen, Brillo y perfiles de energía."
+      },
+      settings: {
+        src: "images/settings-app.png",
+        alt: "Configuración completa de Winnux",
+        cap: "Panel Configuración de Winnux: sistema, red, Bluetooth, pantallas, apariencia y compatibilidad Windows."
+      }
+    };
+    function showShot(key, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("shot-img").src = shots[key].src;
+      document.getElementById("shot-img").alt = shots[key].alt;
+      document.getElementById("shot-cap").textContent = shots[key].cap;
+    }
+  </script>
 </body>
 </html>
