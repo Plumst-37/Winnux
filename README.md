@@ -1,17 +1,28 @@
 <div align="center">
 
-# ✨ Winnux — Entorno de Escritorio XFCE 4 Optimizado + Apps Windows
-### *Escritorio completo de código abierto, ultraligero para PCs de bajos recursos y con soporte gráfico nativo para archivos `.exe`*
+<a href="https://plumst-37.github.io/Winnux/">
+  <img src="assets/winnux-hero.svg" alt="Winnux (Winnex) — Entorno de Escritorio Linux Ligero con Soporte Nativo para Apps Windows" width="100%"/>
+</a>
 
-[![Multi-Distro](https://img.shields.io/badge/Linux-Debian%20%7C%20Ubuntu%20%7C%20Arch%20%7C%20Fedora%20%7C%20openSUSE-8b5cf6?style=for-the-badge&logo=linux)](https://github.com/Plumst-37/Winnux)
-[![Desktop](https://img.shields.io/badge/Desktop-XFCE%204%20Optimizado-3b82f6?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
-[![Windows Apps](https://img.shields.io/badge/Windows%20Apps-Doble%20Clic%20Gráfico-06b6d4?style=for-the-badge&logo=windows)](https://github.com/Plumst-37/Winnux)
-[![License](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
+<br/><br/>
+
+[![Multi-Distro](https://img.shields.io/badge/Linux-Debian%20%7C%20Ubuntu%20%7C%20Arch%20%7C%20Fedora%20%7C%20openSUSE-38BDF8?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/Plumst-37/Winnux)
+[![Desktop](https://img.shields.io/badge/Desktop-XFCE%204.20%20%2B%20Polybar%20%2B%20Plank-6366F1?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
+[![Windows Apps](https://img.shields.io/badge/Windows%20Apps-Doble%20Clic%20.EXE%20%2F%20DXVK%20%2F%20VKD3D-10B981?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Plumst-37/Winnux)
+[![License](https://img.shields.io/badge/License-GPLv3-0EA5E9?style=for-the-badge)](LICENSE)
 
 <br/>
 
-**Winnux** combina la estabilidad y ligereza de **XFCE 4** (preconfigurado con tema oscuro moderno, iconos Papirus, Whisker Menu, barra inferior elegante y bajo consumo de RAM) con ejecución gráfica en doble clic para programas y juegos de Windows (`.exe`, `.msi`, `.bat`, `.lnk`).
+**Winnux** *(también buscado como **Winnex**)* es un entorno de escritorio **ultraligero, moderno y listo para usar** basado en **XFCE 4.20 + Polybar + Plank + GNOME Files**, diseñado para que cualquier usuario pueda **ejecutar programas y juegos `.exe` / `.msi` de Windows en Linux con doble clic**, sin usar la terminal y con detección automática de DirectX, Vulkan, GPU dedicada y dependencias.
 
+[**🌐 Web Oficial & Guía Rápida**](https://plumst-37.github.io/Winnux/) · [**⚡ Instalar en 1 Comando**](#-instalación-en-1-línea-cualquier-linux) · [**📊 Pruebas de Rendimiento**](#pruebas-de-rendimiento) · [**🎮 Perfiles Verificados**](config/winnux-profiles.json)
+
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="assets/winnux-features.svg" alt="Características principales de Winnux OS" width="100%"/>
 </div>
 
 ---
@@ -24,7 +35,7 @@ Abre tu terminal, pega este comando y presiona **Enter**:
 curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash
 ```
 
-Al terminar, **cierra sesión** y elige **`Winnux`** en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`). *(El instalador no modifica tu SDDM ni GRUB).*
+Al terminar, **cierra sesión** y elige **`Winnux`** (o `XFCE`) en tu pantalla de inicio de sesión (`SDDM`, `LightDM` o `GDM`). *(El instalador respeta tu gestor de arranque y no modifica SDDM ni GRUB).*
 
 <details>
 <summary><b>📦 Instalación manual con Git</b></summary>
@@ -39,14 +50,40 @@ chmod +x install.sh
 
 ---
 
+## 🏗️ Arquitectura de Winnux
+
+```mermaid
+flowchart LR
+    A["Doble clic .EXE / .MSI"] --> B["winnux-win-run"]
+    B --> C["winnux-compat-check\n(38+ Perfiles + Escáner PE)"]
+    C --> D{"¿Anti-Cheat o\nFalta Runtime?"}
+    D -- "Alerta previa" --> E["Aviso inmediato antes de instalar"]
+    D -- "Listo / 1-Clic" --> F["winnux-win-register\n(Win 10/7/XP + Deps)"]
+    F --> G["Wine + DXVK / VKD3D\n+ GPU Dedicada + GameMode"]
+```
+
+---
+
+## 📊 Comparativa Rápida
+
+| Característica | **Winnux** | Zorin OS | Bottles | Steam + Proton |
+| :--- | :---: | :---: | :---: | :---: |
+| **Consumo en reposo** | **~256–380 MB** | ~750 MB | Depende del DE | Depende del DE |
+| **Doble clic directo `.exe` / `.msi`** | **✅ Nativo + Icono** | ⚠️ Parcial | ❌ Manual por botella | ❌ Solo vía Steam |
+| **Escáner PE (DX8–12 + Anti-Cheat)** | **✅ Automático** | ❌ | ❌ | ⚠️ Solo catálogo Steam |
+| **Centro de Acción QML (Wi-Fi/Brillo/BT)** | **✅ Integrado** | ✅ GNOME | ❌ | ❌ |
+| **Comparador FPS DXVK vs WineD3D** | **✅ Guiado (MangoHud)** | ❌ | ❌ | ❌ |
+
+---
+
 ## 🐧 Distribuciones Compatibles
 
 | Familia Linux | Gestor | Estado |
 | :--- | :---: | :--- |
-| **Debian / Ubuntu / Linux Mint / Pop!_OS / Zorin OS** | `apt-get` | ✅ XFCE 4 + Wine/DXVK (`i386` + `amd64`) |
-| **Arch Linux / Manjaro / EndeavourOS / CachyOS** | `pacman` | ✅ XFCE 4 + Wine/Vulkan |
-| **Fedora / Nobara / Ultramarine** | `dnf` | ✅ XFCE 4 + Wine/Vulkan |
-| **openSUSE Tumbleweed / Leap** | `zypper` | ✅ XFCE 4 + Wine/Vulkan |
+| **Debian / Ubuntu / Linux Mint / Pop!_OS / Zorin OS** | `apt-get` | ✅ XFCE 4.20 + GNOME Files + Wine/DXVK (`i386` + `amd64`) |
+| **Arch Linux / Manjaro / EndeavourOS / CachyOS** | `pacman` | ✅ XFCE 4.20 + Wine/Vulkan |
+| **Fedora / Nobara / Ultramarine** | `dnf` | ✅ XFCE 4.20 + Wine/Vulkan |
+| **openSUSE Tumbleweed / Leap** | `zypper` | ✅ XFCE 4.20 + Wine/Vulkan |
 
 En Arch y sus derivadas, Winnux usa el catálogo local de `pacman`. Si está desactualizado, completa primero la actualización normal de tu distribución y vuelve a ejecutar el instalador. Arch desaconseja refrescar el catálogo por separado porque puede dejar dependencias incompatibles. [Mantenimiento del sistema en ArchWiki](https://wiki.archlinux.org/title/System_maintenance#Partial_upgrades_are_unsupported)
 
@@ -56,15 +93,11 @@ En una imagen oficial de Arch aislada con Multilib habilitado y los controladore
 
 ## 🧩 Qué Incluye Winnux
 
-- **Escritorio XFCE 4 optimizado:** Barra inferior oscura con **Whisker Menu** (buscador de aplicaciones), lista de ventanas agrupadas, bandeja del sistema, audio PulseAudio/PipeWire, batería, reloj y botón de mostrar escritorio.
-- **Gestor de archivos Thunar + Iconos en escritorio:** Arrastra carpetas o usa **Clic derecho → Enviar al escritorio** (`winnux-send-to-desktop`) para crear accesos directos al instante.
-- **Configuración nativa completa:** Panel nativo de XFCE (`Win + I`) + panel rápido **Configuración Winnux** (`winnux-settings`) para energía, pantallas, Wi-Fi, Bluetooth, Wine y optimización.
-- **Indicador de actualizaciones integrado:** Avisa en la barra cuando hay actualizaciones del sistema o de Winnux (`winnux-updates-status` / `winnux-update`).
-- **Programas Windows con Doble Clic (100% Gráfico):**
-  - Diálogo minimalista estilo macOS (`GTK3/Cairo RGBA`) con extracción automática del icono del `.exe` (`icoutils`).
-  - Selector de versión de Windows (`Win 10 / 7 / XP`) y recuperación gráfica ante errores.
-  - Selección automática de GPU o **Wine con GPU dedicada** en Configuración si el sistema detecta una GPU alternativa. GameMode se utiliza para el perfil de juego cuando está disponible.
-  - En APT sobre amd64, el instalador prepara Wine y Vulkan de 32 bits mediante i386 e indica los componentes de compatibilidad que no pudo instalar.
+- **Escritorio optimizado y elegante:** Barra inferior `polybar` al ras, dock superior translúcido `plank` (`Winnux-Glass`), tema oscuro/claro unificado, fondo aurora `1080p` con identidad **Winnux** y botón de inicio rápido con la tecla **Windows (`Super_L`)**.
+- **Centro de Acción QML (`winnux-control`):** Al pulsar Wi-Fi/estado en la barra se despliega un panel nativo con **Wi-Fi, Bluetooth, Modo Avión, Luz Nocturna, Brillo, Volumen** y perfiles de energía (*Ahorro / Equilibrado / Rendimiento*).
+- **Explorador de archivos GNOME Files (`nautilus`):** Experiencia limpia estilo Fedora con soporte de doble clic gráfico para `.exe`, `.msi`, `.bat` y `.lnk`.
+- **Compatibilidad Windows inteligente (`winnux-compat-check` + `38+` perfiles):** Detecta DirectX 8/9/10/11/12, Unity/Unreal, dependencias VC++/.NET (instalables en 1 clic) y alerta antes de instalar si un juego usa anti-cheat de kernel incompatible.
+- **Configuración y actualizaciones integradas:** Panel **Configuración Winnux** (`winnux-settings`) + indicador de actualizaciones (`winnux-updates-status` / `winnux-update`).
 
 ---
 

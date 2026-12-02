@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Winnux (Winnex) — Entorno Linux Ultraligero con Apps y Juegos Windows (.exe)</title>
+  <meta name="description" content="Winnux (también buscado como Winnex) es un entorno de escritorio Linux ligero basado en XFCE 4.20, Polybar, Plank y Wine/DXVK/VKD3D para ejecutar archivos .exe y .msi con doble clic sin usar la terminal." />
+  <meta name="keywords" content="Winnux, Winnex, Winnux OS, Winnux Linux, ejecutar exe en Linux, entorno grafico ligero Linux, Wine DXVK VKD3D, alternativas Windows en Linux, XFCE 4.20" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://plumst-37.github.io/Winnux/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Winnux (Winnex) — Escritorio Linux Rápido, Elegante y Compatible con Windows" />
+  <meta property="og:description" content="Instala Winnux en 1 comando en Debian, Ubuntu, Arch, Fedora u openSUSE. Ejecuta apps y juegos .exe con doble clic, perfiles verificados y Centro de Acción QML." />
+  <meta property="og:url" content="https://plumst-37.github.io/Winnux/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Winnux (Winnex) — Linux Ligero + Apps Windows" />
+  <meta name="twitter:description" content="XFCE 4.20 + Polybar + Plank + Wine/DXVK/VKD3D con doble clic gráfico para .exe y 38+ perfiles verificados." />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Winnux",
+    "alternateName": ["Winnex", "Winnux OS"],
+    "operatingSystem": "Linux (Debian, Ubuntu, Arch, Fedora, openSUSE)",
+    "applicationCategory": "DesktopEnvironment",
+    "url": "https://plumst-37.github.io/Winnux/",
+    "codeRepository": "https://github.com/Plumst-37/Winnux",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "description": "Entorno de escritorio Linux ultraligero basado en XFCE 4.20 con soporte gráfico en doble clic para programas y juegos Windows (.exe/.msi) mediante Wine, DXVK y VKD3D."
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #070a12;
+      --surface: rgba(15, 23, 42, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --indigo: #818cf8;
+      --emerald: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+    .aurora {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(60% 50% at 80% 15%, rgba(56, 189, 248, 0.18), transparent 70%),
+        radial-gradient(50% 45% at 15% 80%, rgba(99, 102, 241, 0.16), transparent 70%);
+      animation: drift 14s ease-in-out infinite alternate;
+    }
+    @keyframes drift {
+      0% { transform: scale(1) translateY(0); }
+      100% { transform: scale(1.06) translateY(-18px); }
+    }
+    .container { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 22px 0; border-bottom: 1px solid var(--border);
+    }
+    .logo { display: flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: 3px; font-size: 1.05rem; }
+    .logo-badge {
+      width: 34px; height: 34px; border-radius: 50%;
+      border: 1.5px solid var(--cyan); display: grid; place-items: center;
+      background: rgba(56, 189, 248, 0.12); color: #e0f2fe; font-weight: 700;
+    }
+    nav { display: flex; gap: 22px; align-items: center; }
+    nav a { color: var(--muted); text-decoration: none; font-size: 0.92rem; transition: color .2s; }
+    nav a:hover { color: var(--text); }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 20px; border-radius: 10px; font-weight: 600; font-size: 0.92rem;
+      text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: all .2s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8, #6366f1); color: #fff;
+      box-shadow: 0 8px 28px rgba(56, 189, 248, 0.28);
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 34px rgba(56, 189, 248, 0.4); }
+    .btn-ghost { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .btn-ghost:hover { border-color: var(--cyan); }
+
+    .hero { text-align: center; padding: 84px 0 56px; }
+    .pill {
+      display: inline-block; padding: 6px 14px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #bae6fd; font-size: 0.82rem; font-weight: 600; margin-bottom: 20px;
+    }
+    h1 {
+      font-size: clamp(2.4rem, 5vw, 3.8rem); font-weight: 800; letter-spacing: -0.02em; line-height: 1.12;
+      background: linear-gradient(to right, #f8fafc, #bae6fd, #a5b4fc);
+      -webkit-background-clip: text; color: transparent; margin-bottom: 18px;
+    }
+    .hero p { max-width: 720px; margin: 0 auto 30px; color: var(--muted); font-size: 1.12rem; }
+    .cta-row { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; margin-bottom: 34px; }
+
+    .install-box {
+      max-width: 720px; margin: 0 auto; background: rgba(10, 14, 24, 0.9);
+      border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; color: #7dd3fc;
+    }
+    .copy-btn {
+      background: rgba(56, 189, 248, 0.14); color: #e0f2fe; border: 1px solid rgba(56, 189, 248, 0.32);
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 600;
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 18px; margin: 56px 0;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px; backdrop-filter: blur(12px); transition: transform .25s, border-color .25s;
+    }
+    .card:hover { transform: translateY(-4px); border-color: rgba(56, 189, 248, 0.45); }
+    .card h3 { font-size: 1.08rem; margin-bottom: 8px; color: #f1f5f9; }
+    .card p { font-size: 0.92rem; color: var(--muted); }
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px; padding: 28px; border-radius: 16px;
+      background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border); margin-bottom: 56px;
+      text-align: center;
+    }
+    .stat strong { display: block; font-size: 1.8rem; color: var(--cyan); }
+    .stat span { color: var(--muted); font-size: 0.88rem; }
+    footer {
+      border-top: 1px solid var(--border); padding: 28px 0 42px;
+      text-align: center; color: var(--muted); font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="aurora"></div>
+  <div class="container">
+    <header>
+      <div class="logo"><span class="logo-badge">W</span> WINNUX</div>
+      <nav>
+        <a href="#caracteristicas">Características</a>
+        <a href="https://github.com/Plumst-37/Winnux#pruebas-de-rendimiento">Benchmarks</a>
+        <a href="https://github.com/Plumst-37/Winnux" class="btn btn-ghost">GitHub</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <span class="pill">XFCE 4.20 + Polybar + Plank + Wine / DXVK / VKD3D</span>
+      <h1>Tu escritorio Linux rápido, elegante y listo para apps Windows</h1>
+      <p>
+        <strong>Winnux</strong> (conocido también como <strong>Winnex</strong>) une un entorno de escritorio ultraligero
+        con ejecución gráfica en doble clic para programas y juegos <code>.exe</code> y <code>.msi</code>, escáner PE automático y Centro de Acción QML.
+      </p>
+      <div class="cta-row">
+        <a href="https://github.com/Plumst-37/Winnux" class="btn btn-primary">Ver en GitHub</a>
+        <a href="https://github.com/Plumst-37/Winnux#instalaci%C3%B3n-en-1-l%C3%ADnea-cualquier-linux" class="btn btn-ghost">Guía de Instalación</a>
+      </div>
+      <div class="install-box">
+        <code id="cmd">curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | bash</code>
+        <button class="copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('cmd').innerText); this.innerText='¡Copiado!';">Copiar</button>
+      </div>
+    </section>
+
+    <section class="stats">
+      <div class="stat"><strong>~256 MB</strong><span>Consumo mínimo en reposo</span></div>
+      <div class="stat"><strong>38+</strong><span>Perfiles verificados de juegos/apps</span></div>
+      <div class="stat"><strong>1 Clic</strong><span>Instalación de VC++ / DirectX / .NET</span></div>
+      <div class="stat"><strong>5 Distros</strong><span>Debian, Ubuntu, Arch, Fedora, openSUSE</span></div>
+    </section>
+
+    <section id="caracteristicas" class="grid">
+      <div class="card">
+        <h3>Doble clic nativo en .EXE / .MSI</h3>
+        <p>Extrae el icono del binario, recomienda Windows 10/7/XP y configura DXVK o VKD3D automáticamente sin abrir la terminal.</p>
+      </div>
+      <div class="card">
+        <h3>Escáner PE y alertas Anti-Cheat</h3>
+        <p>Inspecciona ejecutables y carpetas antes de instalar para detectar DirectX 8–12, Unreal/Unity, dependencias faltantes y anti-cheats de kernel.</p>
+      </div>
+      <div class="card">
+        <h3>Centro de Acción QML</h3>
+        <p>Un clic en el indicador Wi-Fi de la barra abre Wi-Fi, Bluetooth, Brillo, Volumen, Luz Nocturna y perfiles de energía.</p>
+      </div>
+      <div class="card">
+        <h3>Comparador DXVK vs WineD3D</h3>
+        <p>Mide FPS medios y frametimes p99 con MangoHud y elige automáticamente el motor gráfico más rápido en tu GPU.</p>
+      </div>
+    </section>
+
+    <footer>
+      Winnux (Winnex) · Código abierto bajo licencia GPLv3 · <a href="https://github.com/Plumst-37/Winnux" style="color:#7dd3fc;">github.com/Plumst-37/Winnux</a>
+    </footer>
+  </div>
+</body>
+</html>

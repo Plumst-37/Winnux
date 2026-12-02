@@ -90,6 +90,9 @@ fi
     if command -v xcape >/dev/null 2>&1; then
         xcape -e 'Super_L=F12' >/dev/null 2>&1 &
     fi
+    if command -v winnux-control >/dev/null 2>&1; then
+        winnux-control --daemon >/dev/null 2>&1 &
+    fi
 ) &
 
 exec startxfce4
