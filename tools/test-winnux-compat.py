@@ -16,9 +16,9 @@ loader.exec_module(compat)
 
 
 class CompatProfilesTests(unittest.TestCase):
-    def test_load_profiles_not_empty(self):
+    def test_load_profiles_catalog_size(self):
         profiles = compat.load_profiles(PROFILES_PATH)
-        self.assertGreaterEqual(len(profiles), 8)
+        self.assertGreaterEqual(len(profiles), 25)
 
     def test_match_known_game_profile(self):
         profiles = compat.load_profiles(PROFILES_PATH)
@@ -26,7 +26,14 @@ class CompatProfilesTests(unittest.TestCase):
         self.assertIsNotNone(p)
         self.assertEqual(p["id"], "rocket-league")
         self.assertEqual(p["renderer"], "dxvk")
-        self.assertEqual(p["confidence"], "verificado")
+        self.assertEqual(p["verdict"], "platino")
+        self.assertIn("d3dx9", p["deps"])
+
+    def test_anticheat_warning_before_install(self):
+        profiles = compat.load_profiles(PROFILES_PATH)
+        summary = compat.preinstall_summary("/tmp/Downloads/Valorant.exe", profiles=profiles)
+        self.assertEqual(summary["verdict"], "bloqueado_anticheat")
+        self.assertIsNotNone(summary["profile"])
 
     def test_match_fallback_heuristic_game(self):
         profiles = compat.load_profiles(PROFILES_PATH)

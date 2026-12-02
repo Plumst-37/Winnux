@@ -53,17 +53,33 @@ def match_profile(target_path: str, exe_info: dict | None = None, profiles: list
                 "id": "generic-game",
                 "name": "Juego Windows (Heurística Winnux)",
                 "category": "juego",
+                "verdict": "jugable",
                 "winver": exe_info.get("winver", "win10"),
                 "renderer": "dxvk",
                 "gpu": "dedicated",
                 "vsync": "off",
                 "fps": "60",
+                "deps": ["vcrun2022"],
                 "confidence": "estimado",
                 "tested_gpus": ["Intel", "AMD", "NVIDIA"],
                 "tested_distros": ["Debian 13", "Ubuntu", "Arch", "Fedora"],
                 "notes": "Perfil automático basado en arquitectura PE y librerías DirectX.",
             }
     return None
+
+
+def preinstall_summary(target_path: str, exe_info: dict | None = None, profiles: list[dict] | None = None) -> dict:
+    """Devuelve un resumen pre-instalación con veredicto, dependencias y preparación del equipo."""
+    readiness = hardware_readiness()
+    profile = match_profile(target_path, exe_info=exe_info, profiles=profiles)
+    verdict = profile.get("verdict", "jugable") if profile else "estimado"
+    deps = list(profile.get("deps", [])) if profile else []
+    return {
+        "verdict": verdict,
+        "readiness": readiness,
+        "profile": profile,
+        "deps": deps,
+    }
 
 
 def _cmd_exists(name: str) -> bool:

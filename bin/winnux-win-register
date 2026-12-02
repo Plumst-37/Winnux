@@ -393,15 +393,23 @@ def main():
         tk.Button(err_box, text="Abrir diagnóstico", command=show_log, cursor="hand2").pack(anchor="w", pady=(6, 0))
 
     if matched_profile or readiness:
-        prof_box = tk.Frame(body, bg="#14232E", padx=12, pady=8, highlightbackground="#38BDF8", highlightthickness=1)
+        is_blocked = matched_profile and matched_profile.get("verdict") == "bloqueado_anticheat"
+        box_bg = "#331722" if is_blocked else "#14232E"
+        box_border = "#F43F5E" if is_blocked else "#38BDF8"
+        box_fg = "#FDA4AF" if is_blocked else "#BAE6FD"
+        prof_box = tk.Frame(body, bg=box_bg, padx=12, pady=8, highlightbackground=box_border, highlightthickness=1)
         prof_box.pack(fill="x", padx=20, pady=(0, 10))
         lines = []
         if matched_profile:
+            verdict = matched_profile.get("verdict", "estimado").upper().replace("_", " ")
             conf = matched_profile.get("confidence", "estimado").upper()
             gpus = ", ".join(matched_profile.get("tested_gpus", []))
-            lines.append(f"Perfil [{conf}]: {matched_profile.get('name', 'Recomendado')} · {matched_profile.get('renderer', 'dxvk').upper()}")
+            lines.append(f"[{verdict}] {matched_profile.get('name', 'Recomendado')} ({conf}) · {matched_profile.get('renderer', 'dxvk').upper()}")
             if gpus:
                 lines.append(f"GPUs probadas: {gpus}")
+            deps = matched_profile.get("deps") or []
+            if deps:
+                lines.append(f"Dependencias recomendadas: {', '.join(deps)}")
             if matched_profile.get("notes"):
                 lines.append(matched_profile["notes"])
         if readiness:
@@ -411,8 +419,31 @@ def main():
         tk.Label(
             prof_box,
             text="\n".join(lines),
-            font=(font_family, 8), fg="#BAE6FD", bg="#14232E", wraplength=410, justify="left"
+            font=(font_family, 8), fg=box_fg, bg=box_bg, wraplength=410, justify="left"
         ).pack(anchor="w")
+        deps_to_install = (matched_profile.get("deps") or []) if matched_profile else []
+        if deps_to_install and shutil.which("winetricks"):
+            def install_deps():
+                try:
+                    subprocess.Popen(
+                        ["winetricks", "-q", *deps_to_install],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    messagebox.showinfo(
+                        "Winnux",
+                        f"Instalando en segundo plano: {', '.join(deps_to_install)}",
+                        parent=root,
+                    )
+                except OSError as exc:
+                    messagebox.showerror("Winnux", str(exc), parent=root)
+
+            tk.Button(
+                prof_box,
+                text=f"Instalar dependencias ({', '.join(deps_to_install)})",
+                command=install_deps,
+                cursor="hand2",
+            ).pack(anchor="w", pady=(6, 0))
 
     frm = tk.Frame(body, bg=card, padx=16, pady=14, highlightbackground="#342857", highlightthickness=1)
     frm.pack(fill="x", padx=20)
