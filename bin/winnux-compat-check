@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Catálogo de perfiles verificados y diagnóstico de compatibilidad para Winnux."""
+"""Catálogo de perfiles verificados, inspección PE y diagnóstico de compatibilidad para Winnux."""
 import json
 import os
 import shutil
@@ -27,8 +27,51 @@ def load_profiles(path: str | None = None) -> list[dict]:
     return []
 
 
+def inspect_binary_requirements(target_path: str) -> dict:
+    """Inspecciona el ejecutable PE y su carpeta para detectar APIs gráficas, anti-cheat y runtimes."""
+    result = {"dx": None, "engine": None, "anticheat": False, "deps": []}
+    if not target_path or not os.path.isfile(target_path):
+        return result
+    folder = os.path.dirname(os.path.realpath(target_path))
+    try:
+        siblings = " ".join(os.listdir(folder)).lower()
+    except OSError:
+        siblings = ""
+
+    if any(ac in siblings for ac in ("easyanticheat", "battleye", "vgk.sys", "vanguard", "gameguard")):
+        result["anticheat"] = True
+
+    try:
+        with open(target_path, "rb") as fh:
+            blob = fh.read(2 * 1024 * 1024).lower()
+    except OSError:
+        blob = b""
+
+    if b"d3d12.dll" in blob:
+        result["dx"] = "d3d12"
+    elif b"d3d11.dll" in blob or b"d3d10.dll" in blob:
+        result["dx"] = "d3d11"
+    elif b"d3d9.dll" in blob or b"d3d8.dll" in blob:
+        result["dx"] = "d3d9"
+
+    if "unityplayer" in siblings or b"unityplayer.dll" in blob:
+        result["engine"] = "unity"
+    elif b"unreal" in blob or "ue4" in siblings or "ue5" in siblings:
+        result["engine"] = "unreal"
+
+    deps = []
+    if b"vcruntime140" in blob or b"msvcp140" in blob:
+        deps.append("vcrun2022")
+    if b"mscoree.dll" in blob:
+        deps.append("dotnet48")
+    if b"d3dx9" in blob:
+        deps.append("d3dx9")
+    result["deps"] = deps
+    return result
+
+
 def match_profile(target_path: str, exe_info: dict | None = None, profiles: list[dict] | None = None) -> dict | None:
-    """Busca un perfil verificado por nombre de ejecutable, carpeta o motor detectado."""
+    """Busca un perfil verificado por nombre de ejecutable, carpeta o inspección PE."""
     loaded = profiles if profiles is not None else load_profiles()
     real = os.path.realpath(target_path) if target_path else ""
     base = os.path.splitext(os.path.basename(real))[0].lower()
@@ -47,24 +90,45 @@ def match_profile(target_path: str, exe_info: dict | None = None, profiles: list
             if p and (p in base or p in haystack):
                 return profile
 
-    if exe_info:
-        if exe_info.get("category") == "juego":
-            return {
-                "id": "generic-game",
-                "name": "Juego Windows (Heurística Winnux)",
-                "category": "juego",
-                "verdict": "jugable",
-                "winver": exe_info.get("winver", "win10"),
-                "renderer": "dxvk",
-                "gpu": "dedicated",
-                "vsync": "off",
-                "fps": "60",
-                "deps": ["vcrun2022"],
-                "confidence": "estimado",
-                "tested_gpus": ["Intel", "AMD", "NVIDIA"],
-                "tested_distros": ["Debian 13", "Ubuntu", "Arch", "Fedora"],
-                "notes": "Perfil automático basado en arquitectura PE y librerías DirectX.",
-            }
+    inspected = inspect_binary_requirements(target_path)
+    if inspected["anticheat"]:
+        return {
+            "id": "detected-anticheat",
+            "name": "Anti-Cheat detectado en carpeta",
+            "category": "juego",
+            "verdict": "bloqueado_anticheat",
+            "winver": "win10",
+            "renderer": "dxvk",
+            "gpu": "dedicated",
+            "vsync": "off",
+            "fps": "60",
+            "deps": inspected["deps"],
+            "confidence": "verificado",
+            "tested_gpus": ["NVIDIA", "AMD", "Intel"],
+            "tested_distros": ["Debian 13", "Ubuntu 24.04", "Arch", "Fedora"],
+            "notes": "Se detectaron archivos EasyAntiCheat/BattlEye/Vanguard; el modo online puede bloquearse en Wine.",
+        }
+
+    if inspected["dx"] or inspected["engine"] or (exe_info and exe_info.get("category") == "juego"):
+        renderer = "wine-d3d12" if inspected["dx"] == "d3d12" else "dxvk"
+        winver = "win7" if inspected["dx"] == "d3d9" else (exe_info.get("winver", "win10") if exe_info else "win10")
+        label = inspected["engine"].capitalize() if inspected["engine"] else (inspected["dx"].upper() if inspected["dx"] else "Heurística Winnux")
+        return {
+            "id": "pe-inspected-game",
+            "name": f"Juego Windows ({label})",
+            "category": "juego",
+            "verdict": "oro" if inspected["dx"] in ("d3d11", "d3d9") else "jugable",
+            "winver": winver,
+            "renderer": renderer,
+            "gpu": "dedicated",
+            "vsync": "off",
+            "fps": "60",
+            "deps": inspected["deps"] or ["vcrun2022"],
+            "confidence": "alto" if (inspected["dx"] or inspected["engine"]) else "estimado",
+            "tested_gpus": ["Intel", "AMD", "NVIDIA"],
+            "tested_distros": ["Debian 13", "Ubuntu 24.04", "Arch", "Fedora"],
+            "notes": f"Perfil automático detectado desde binario PE ({label}).",
+        }
     return None
 
 

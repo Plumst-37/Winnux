@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Pruebas unitarias para el catálogo de perfiles y diagnóstico Winnux."""
+"""Pruebas unitarias para el catálogo de perfiles, inspección PE y diagnóstico Winnux."""
 import importlib.machinery
 import importlib.util
 import os
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,7 +19,7 @@ loader.exec_module(compat)
 class CompatProfilesTests(unittest.TestCase):
     def test_load_profiles_catalog_size(self):
         profiles = compat.load_profiles(PROFILES_PATH)
-        self.assertGreaterEqual(len(profiles), 25)
+        self.assertGreaterEqual(len(profiles), 35)
 
     def test_match_known_game_profile(self):
         profiles = compat.load_profiles(PROFILES_PATH)
@@ -35,15 +36,27 @@ class CompatProfilesTests(unittest.TestCase):
         self.assertEqual(summary["verdict"], "bloqueado_anticheat")
         self.assertIsNotNone(summary["profile"])
 
-    def test_match_fallback_heuristic_game(self):
+    def test_pe_binary_inspection_dx12_and_vcpp(self):
         profiles = compat.load_profiles(PROFILES_PATH)
-        p = compat.match_profile(
-            "/tmp/UnknownIndie.exe",
-            exe_info={"category": "juego", "winver": "win10"},
-            profiles=profiles,
-        )
-        self.assertIsNotNone(p)
-        self.assertEqual(p["confidence"], "estimado")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            exe = os.path.join(tmpdir, "CustomNextGenTitle.exe")
+            with open(exe, "wb") as fh:
+                fh.write(b"MZ\x90\x00dummy d3d12.dll vcruntime140.dll")
+            p = compat.match_profile(exe, profiles=profiles)
+            self.assertIsNotNone(p)
+            self.assertEqual(p["renderer"], "wine-d3d12")
+            self.assertIn("vcrun2022", p["deps"])
+
+    def test_pe_folder_anticheat_detection(self):
+        profiles = compat.load_profiles(PROFILES_PATH)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            exe = os.path.join(tmpdir, "UnknownOnlineGame.exe")
+            with open(exe, "wb") as fh:
+                fh.write(b"MZ\x90\x00")
+            open(os.path.join(tmpdir, "EasyAntiCheat_x64.dll"), "wb").close()
+            p = compat.match_profile(exe, profiles=profiles)
+            self.assertIsNotNone(p)
+            self.assertEqual(p["verdict"], "bloqueado_anticheat")
 
     def test_hardware_readiness_structure(self):
         r = compat.hardware_readiness()
