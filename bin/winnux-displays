@@ -166,7 +166,7 @@ def apply_mode(mode: str, primary: str | None = None, *, start_bar: bool = True)
     names.insert(0, primary)
 
     if mode == "extend-right":
-        args.extend(["--output", primary, "--auto", "--primary"])
+        args.extend(["--output", primary, "--auto", "--pos", "0x0", "--primary"])
         prev = primary
         for n in names[1:]:
             args.extend(["--output", n, "--auto", "--right-of", prev])
@@ -178,16 +178,16 @@ def apply_mode(mode: str, primary: str | None = None, *, start_bar: bool = True)
             args.extend(["--output", n, "--auto", "--left-of", prev])
             prev = n
     elif mode == "mirror":
-        args.extend(["--output", primary, "--auto", "--primary"])
+        args.extend(["--output", primary, "--auto", "--pos", "0x0", "--primary"])
         for n in names[1:]:
             args.extend(["--output", n, "--auto", "--same-as", primary])
     elif mode == "only-primary":
-        args.extend(["--output", primary, "--auto", "--primary"])
+        args.extend(["--output", primary, "--auto", "--pos", "0x0", "--primary"])
         for n in names[1:]:
             args.extend(["--output", n, "--off"])
     elif mode == "only-external" and len(names) > 1:
         ext = names[1]
-        args.extend(["--output", ext, "--auto", "--primary", "--output", primary, "--off"])
+        args.extend(["--output", ext, "--auto", "--pos", "0x0", "--primary", "--output", primary, "--off"])
         for n in names[2:]:
             args.extend(["--output", n, "--auto", "--right-of", ext])
     else:

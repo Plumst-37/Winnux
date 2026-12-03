@@ -61,9 +61,7 @@ if [ -n "$bat_dir" ]; then
 fi
 
 parts=()
-if ! pgrep -x nm-applet >/dev/null 2>&1; then
-    [ -n "$wifi_text" ] && parts+=("$wifi_text")
-fi
+[ -n "$wifi_text" ] && parts+=("$wifi_text")
 [ -n "$vol_text" ] && parts+=("$vol_text")
 [ -n "$bat_text" ] && parts+=("$bat_text")
 

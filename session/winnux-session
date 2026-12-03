@@ -99,9 +99,6 @@ fi
     if command -v xcape >/dev/null 2>&1; then
         xcape -t 250 -e 'Super_L=F12' >/dev/null 2>&1 &
     fi
-    if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
-        nm-applet >/dev/null 2>&1 &
-    fi
     if command -v winnux-launchpad >/dev/null 2>&1; then
         pkill -f "winnux-launchpad --daemon" 2>/dev/null || true
         winnux-launchpad --daemon >/dev/null 2>&1 &
