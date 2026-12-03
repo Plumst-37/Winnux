@@ -10,6 +10,7 @@ flock -n 9 || exit 0
 
 hidden=0
 last_poly_pid=""
+last_relaunch=0
 
 is_window_fullscreen() {
     local win_id="$1" state wtype cx cy mw mh X Y WIDTH HEIGHT
@@ -27,9 +28,17 @@ is_window_fullscreen() {
 }
 
 check_fullscreen() {
-    local poly_pid active_id win_id is_fs=0 client_list cx cy mw mh X Y WIDTH HEIGHT state wtype
+    local poly_pid active_id win_id is_fs=0 client_list cx cy mw mh X Y WIDTH HEIGHT state wtype now launch_sh
     poly_pid=$(pgrep -x polybar 2>/dev/null | head -n 1 || true)
-    [ -z "$poly_pid" ] && return 0
+    if [ -z "$poly_pid" ]; then
+        now=$(date +%s)
+        launch_sh="${HOME}/.config/winnux/polybar/launch.sh"
+        if [ $((now - last_relaunch)) -ge 3 ] && [ -x "$launch_sh" ]; then
+            last_relaunch="$now"
+            setsid "$launch_sh" </dev/null >/dev/null 2>&1 &
+        fi
+        return 0
+    fi
     if [ "$poly_pid" != "$last_poly_pid" ]; then
         last_poly_pid="$poly_pid"
         hidden=0
