@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Menú Inicio de Winnux."""
+import os
+import shutil
+import subprocess
+import unicodedata
+from pathlib import Path
+
+CONFIG = Path.home() / ".config" / "winnux"
+
+try:
+    import gi
+
+    gi.require_version("Atk", "1.0")
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Atk, Gdk, Gio, GLib, Gtk, Pango
+except (ImportError, ValueError):
+    os.execvp("rofi", ["rofi", "-show", "drun", "-show-icons", "-theme",
+                      str(CONFIG / "rofi" / "launchpad.rasi")])
+
+
+def search_key(text):
+    return "".join(
+        char for char in unicodedata.normalize("NFD", text.casefold())
+        if not unicodedata.combining(char)
+    )
+
+
+class StartMenu(Gtk.ApplicationWindow):
+    def __init__(self, application, daemon_mode=False):
+        super().__init__(application=application, title="Inicio de Winnux")
+        self.daemon_mode = daemon_mode
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_above(True)
+        self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
+        self.connect("key-press-event", self.on_key)
+        self.connect("focus-out-event", self.on_focus_out)
+        self.connect("delete-event", self.on_delete)
+
+        self.position_on_active_monitor()
+
+        settings = Gtk.Settings.get_default()
+        state = CONFIG / "state.conf"
+        try:
+            dark = 'THEME="light"' not in state.read_text().splitlines()
+        except OSError:
+            dark = True
+        settings.set_property("gtk-application-prefer-dark-theme", dark)
+        self.get_style_context().add_class("start-menu")
+        screen = self.get_screen()
+        if screen.is_composited() and screen.get_rgba_visual():
+            self.set_visual(screen.get_rgba_visual())
+            self.get_style_context().add_class("rounded")
+        if not dark:
+            self.get_style_context().add_class("light")
+        provider = Gtk.CssProvider()
+        css = CONFIG / "gtk-3.0" / "start-menu.css"
+        if not css.is_file():
+            css = Path(__file__).resolve().parents[1] / "config/gtk-3.0/start-menu.css"
+        if css.is_file():
+            provider.load_from_path(str(css))
+            Gtk.StyleContext.add_provider_for_screen(
+                self.get_screen(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, border_width=14)
+        self.add(layout)
+        search_label = Gtk.Label(label="Buscar aplicaciones", xalign=0)
+        search_label.get_style_context().add_class("search-label")
+        layout.pack_start(search_label, False, False, 0)
+        self.search = Gtk.SearchEntry()
+        search_label.get_accessible().add_relationship(
+            Atk.RelationType.LABEL_FOR, self.search.get_accessible()
+        )
+        self.search.connect("changed", self.on_search)
+        self.search.connect("activate", self.activate_first)
+        self.search.connect("key-press-event", self.focus_results)
+        layout.pack_start(self.search, False, False, 0)
+
+        categories = Gtk.ComboBoxText()
+        for category, label in (("", "Todas las aplicaciones"), ("Utility", "Accesorios"),
+                                ("Development", "Desarrollo"), ("Graphics", "Gráficos"),
+                                ("Network", "Internet"), ("Game", "Juegos"),
+                                ("AudioVideo", "Multimedia"), ("Office", "Oficina"),
+                                ("Settings", "Configuración")):
+            categories.append(category or "all", label)
+        categories.set_active_id("all")
+        categories.connect("changed", self.on_category)
+        layout.pack_start(categories, False, False, 0)
+
+        self.category = "all"
+        self.query = ""
+        self.results = Gtk.ListBox(activate_on_single_click=True)
+        self.results.set_filter_func(self.matches)
+        self.results.connect("row-activated", self.launch)
+        empty = Gtk.Label(label="No se encontraron aplicaciones")
+        empty.set_margin_top(24)
+        empty.set_margin_bottom(24)
+        empty.show()
+        self.results.set_placeholder(empty)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.add(self.results)
+        layout.pack_start(scroller, True, True, 0)
+
+        self.rows = []
+        for app in sorted(Gio.AppInfo.get_all(), key=lambda app: search_key(app.get_display_name())):
+            if not app.should_show():
+                continue
+            row = Gtk.ListBoxRow()
+            row.app = app
+            row.categories = set((app.get_categories() or "").split(";")) if isinstance(app, Gio.DesktopAppInfo) else set()
+            row.keywords = search_key(" ".join((app.get_display_name(), app.get_description() or "")))
+            content = Gtk.Box(spacing=10)
+            icon = Gtk.Image.new_from_gicon(app.get_icon() or Gio.ThemedIcon.new("application-x-executable"), Gtk.IconSize.DND)
+            name = Gtk.Label(label=app.get_display_name(), xalign=0, ellipsize=Pango.EllipsizeMode.END)
+            content.pack_start(icon, False, False, 0)
+            content.pack_start(name, True, True, 0)
+            row.add(content)
+            self.results.add(row)
+            self.rows.append(row)
+
+        self.error = Gtk.Label(xalign=0, wrap=True, no_show_all=True)
+        self.error.get_style_context().add_class("error-message")
+        layout.pack_start(self.error, False, False, 0)
+
+        actions = Gtk.Box(spacing=7, homogeneous=True)
+        actions.get_style_context().add_class("start-actions")
+        for label, command in (("Archivos", "nemo"), ("Configuración", "winnux-settings"),
+                               ("Calendario", "winnux-calendar")):
+            button = Gtk.Button(label=label)
+            button.set_sensitive(shutil.which(command) is not None)
+            button.connect("clicked", self.run_action, command)
+            actions.pack_start(button, True, True, 0)
+        layout.pack_start(actions, False, False, 0)
+        self.show_all()
+        self.search.grab_focus()
+
+    def matches(self, row):
+        return (self.category == "all" or self.category in row.categories) and all(
+            word in row.keywords for word in self.query.split()
+        )
+
+    def on_search(self, entry):
+        self.query = search_key(entry.get_text())
+        self.results.invalidate_filter()
+
+    def on_category(self, combo):
+        self.category = combo.get_active_id()
+        self.results.invalidate_filter()
+
+    def first_result(self):
+        return next((row for row in self.rows if self.matches(row)), None)
+
+    def focus_results(self, _entry, event):
+        if event.keyval == Gdk.KEY_Down and (row := self.first_result()):
+            self.results.select_row(row)
+            row.grab_focus()
+            return True
+        return False
+
+    def activate_first(self, _entry):
+        if row := self.first_result():
+            self.launch(self.results, row)
+
+    def position_on_active_monitor(self):
+        display = self.get_display()
+        pointer = display.get_default_seat().get_pointer()
+        _, x, y = pointer.get_position()
+        area = display.get_monitor_at_point(x, y).get_workarea()
+        width = min(460, area.width - 24)
+        height = min(468, area.height - 24)
+        self.set_default_size(width, height)
+        self.resize(width, height)
+        self.move(area.x + 12, area.y + area.height - height - 12)
+
+    def close_menu(self):
+        if self.daemon_mode:
+            self.hide()
+        else:
+            self.destroy()
+
+    def on_delete(self, _window, _event):
+        if self.daemon_mode:
+            self.hide()
+            return True
+        return False
+
+    def launch(self, _list, row):
+        try:
+            row.app.launch([], self.get_display().get_app_launch_context())
+        except GLib.Error as error:
+            self.show_error(error.message)
+        else:
+            self.close_menu()
+
+    def run_action(self, _button, command):
+        try:
+            subprocess.Popen([command], start_new_session=True)
+        except OSError as error:
+            self.show_error(str(error))
+        else:
+            self.close_menu()
+
+    def show_error(self, message):
+        self.error.set_text("No se pudo abrir: " + message)
+        self.error.show()
+
+    def on_key(self, _window, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.close_menu()
+            return True
+        return False
+
+    def on_focus_out(self, _window, _event):
+        GLib.idle_add(self.close_if_inactive)
+
+    def close_if_inactive(self):
+        if not self.is_active() and not Gtk.grab_get_current():
+            self.close_menu()
+        return GLib.SOURCE_REMOVE
+
+
+_menu_window = None
+_daemon_mode = False
+
+
+def on_startup(application):
+    global _menu_window
+    if _daemon_mode:
+        application.hold()
+        _menu_window = StartMenu(application, daemon_mode=True)
+
+
+def activate(application):
+    global _menu_window
+    if _menu_window is None:
+        _menu_window = StartMenu(application, daemon_mode=_daemon_mode)
+    if _menu_window.get_visible():
+        _menu_window.hide()
+        return
+    _menu_window.search.set_text("")
+    _menu_window.error.hide()
+    _menu_window.position_on_active_monitor()
+    _menu_window.show_all()
+    _menu_window.error.hide()
+    _menu_window.present_with_time(Gdk.CURRENT_TIME)
+    _menu_window.search.grab_focus()
+
+
+if __name__ == "__main__":
+    import sys
+
+    _daemon_mode = "--daemon" in sys.argv
+    args = [a for a in sys.argv if a != "--daemon"]
+    app = Gtk.Application(application_id="org.winnux.StartMenu")
+    app.connect("startup", on_startup)
+    app.connect("activate", activate)
+    raise SystemExit(app.run(args))
