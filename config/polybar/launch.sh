@@ -31,7 +31,7 @@ if command -v xrandr >/dev/null 2>&1 && command -v gsettings >/dev/null 2>&1; th
     fi
 fi
 
-# Una sola barra, siempre en el monitor principal (o el inferior si están apilados verticalmente)
+# Una sola barra, siempre en el monitor principal (o el inferior solo si están apilados verticalmente)
 PRIMARY=""
 if command -v xrandr >/dev/null 2>&1; then
     PRIMARY=$(xrandr --query 2>/dev/null | awk '
@@ -43,10 +43,20 @@ if command -v xrandr >/dev/null 2>&1; then
             }
             if(geom!=""){
                 split(geom,a,"[x+]")
-                bot=a[4]+a[2]
-                print is_p, bot, name
+                mons[NR]=name; y[NR]=a[4]; bot[NR]=a[4]+a[2]; p[NR]=is_p
+                if(is_p){ p_name=name; p_bot=a[4]+a[2] }
             }
-        }' | sort -k2,2nr -k1,1nr | awk 'NR==1{print $3}')
+        }
+        END{
+            chosen=p_name
+            for(i in mons){
+                if(chosen==""){ chosen=mons[i]; p_bot=bot[i] }
+                if(p_name!="" && y[i] >= p_bot){
+                    if(bot[i] > max_b){ max_b=bot[i]; below=mons[i] }
+                }
+            }
+            print (below != "" ? below : chosen)
+        }')
 fi
 if [ -n "$PRIMARY" ]; then
     MONITOR="$PRIMARY" polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
