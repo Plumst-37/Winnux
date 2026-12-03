@@ -51,7 +51,25 @@ def get_outputs() -> tuple[list[dict], list[str]]:
     return connected, disconnected
 
 
+def disable_xfce_display_profiles() -> None:
+    """Evita que xfsettingsd guarde o reaplique perfiles viejos de pantallas."""
+    for prop, val in (("/AutoEnableProfiles", "0"), ("/Notify", "0")):
+        subprocess.run(
+            ["xfconf-query", "-c", "displays", "-p", prop, "-n", "-t", "int", "-s", val],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    subprocess.run(
+        ["xfconf-query", "-c", "displays", "-p", "/Default", "-r", "-R"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
 def refresh_desktop(start_bar: bool = True) -> None:
+    disable_xfce_display_profiles()
     theme = get_theme()
     wp = os.path.join(CONFIG_DIR, "wallpapers", f"{'luma' if IS_LUMA else 'winnux'}-{theme}.png")
     if os.path.exists(wp):
@@ -79,28 +97,21 @@ def refresh_desktop(start_bar: bool = True) -> None:
 
 
 def save_and_run(
-    args: list[str], *, topology: str = "", save: bool = True, start_bar: bool = True
+    args: list[str], *, topology: str = "", save: bool = False, start_bar: bool = True
 ) -> None:
     os.makedirs(CONFIG_DIR, exist_ok=True)
     cmd = ["xrandr"] + args
     subprocess.run(cmd, text=True, capture_output=True, check=True)
-    if save:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CONFIG_DIR, delete=False) as output:
-            temporary = output.name
-            try:
-                output.write(f"#!/usr/bin/env bash\n# outputs: {topology}\n")
-                output.write(shlex.join(cmd) + "\n")
-                output.close()
-                os.chmod(temporary, 0o755)
-                os.replace(temporary, SAVED_SCRIPT)
-            finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
+    if os.path.exists(SAVED_SCRIPT):
+        try:
+            os.unlink(SAVED_SCRIPT)
+        except OSError:
+            pass
     refresh_desktop(start_bar)
 
 
 def apply_mode(
-    mode: str, primary: str | None = None, *, save: bool = True, start_bar: bool = True
+    mode: str, primary: str | None = None, *, save: bool = False, start_bar: bool = True
 ) -> None:
     connected, disconnected = get_outputs()
     if not connected:
@@ -334,23 +345,17 @@ class DisplaysWindow(Gtk.Window):
 
 
 def restore_layout(*, start_bar: bool, check_topology: bool = False) -> None:
-    if os.path.isfile(SAVED_SCRIPT):
-        if check_topology:
-            connected, _ = get_outputs()
-            topology = " ".join(sorted(screen["name"] for screen in connected))
-            with open(SAVED_SCRIPT, encoding="utf-8") as layout:
-                layout.readline()
-                saved_topology = layout.readline().strip()
-            if saved_topology != f"# outputs: {topology}":
-                apply_mode("extend-right", save=False, start_bar=start_bar)
-                return
-        status = subprocess.call(["bash", SAVED_SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if status == 0:
-            refresh_desktop(start_bar=start_bar)
-        else:
-            apply_mode("extend-right", save=False, start_bar=start_bar)
-    else:
-        apply_mode("extend-right", save=False, start_bar=start_bar)
+    if os.path.exists(SAVED_SCRIPT):
+        try:
+            os.unlink(SAVED_SCRIPT)
+        except OSError:
+            pass
+    connected, _ = get_outputs()
+    if not connected:
+        return
+    names = [c["name"] for c in connected]
+    preferred = next((n for n in names if n.startswith("eDP")), names[0])
+    apply_mode("extend-right", primary=preferred, save=False, start_bar=start_bar)
 
 
 if __name__ == "__main__":

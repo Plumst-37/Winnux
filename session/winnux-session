@@ -71,6 +71,15 @@ fi
     pkill -x plank 2>/dev/null || true
     if command -v xfconf-query >/dev/null 2>&1; then
         xfconf-query -c xfce4-session -p /sessions/Failsafe/Client2_Command -s true -t string 2>/dev/null || true
+        # Estabilidad de pantalla (VSync XPresent) y sin perfiles guardados que desincronicen monitores
+        xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true 2>/dev/null || true
+        xfconf-query -c xfwm4 -p /general/vblank_mode -n -t string -s xpresent 2>/dev/null || true
+        xfconf-query -c displays -p /AutoEnableProfiles -n -t int -s 0 2>/dev/null || true
+        xfconf-query -c displays -p /Notify -n -t int -s 0 2>/dev/null || true
+        xfconf-query -c displays -p /Default -r -R 2>/dev/null || true
+    fi
+    if command -v winnux-displays >/dev/null 2>&1; then
+        winnux-displays --auto --no-bar >/dev/null 2>&1 || true
     fi
     if [ -x "${CONFIG_DIR}/polybar/launch.sh" ]; then
         "${CONFIG_DIR}/polybar/launch.sh"
@@ -88,7 +97,14 @@ fi
     fi
     pkill -x xcape 2>/dev/null || true
     if command -v xcape >/dev/null 2>&1; then
-        xcape -e 'Super_L=F12' >/dev/null 2>&1 &
+        xcape -t 250 -e 'Super_L=F12' >/dev/null 2>&1 &
+    fi
+    if command -v nm-applet >/dev/null 2>&1 && ! pgrep -x nm-applet >/dev/null 2>&1; then
+        nm-applet >/dev/null 2>&1 &
+    fi
+    if command -v winnux-launchpad >/dev/null 2>&1; then
+        pkill -f "winnux-launchpad --daemon" 2>/dev/null || true
+        winnux-launchpad --daemon >/dev/null 2>&1 &
     fi
     if command -v winnux-control >/dev/null 2>&1; then
         winnux-control --daemon >/dev/null 2>&1 &
@@ -96,6 +112,10 @@ fi
     pkill -x winnux-bar-watch 2>/dev/null || true
     if command -v winnux-bar-watch >/dev/null 2>&1; then
         winnux-bar-watch >/dev/null 2>&1 &
+    fi
+    pkill -f winnux-displays-watch 2>/dev/null || true
+    if command -v winnux-displays-watch >/dev/null 2>&1; then
+        winnux-displays-watch >/dev/null 2>&1 &
     fi
 ) &
 

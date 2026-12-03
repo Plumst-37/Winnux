@@ -1,17 +1,38 @@
 #!/usr/bin/env bash
-# Detecta automáticamente cuando se conecta o desconecta una pantalla (HDMI/DP/VGA)
+# Detecta automáticamente cuando se conecta, desconecta o cambia cualquier pantalla (HDMI/DP/VGA)
+exec 9>/tmp/winnux-displays-watch.lock
+flock -n 9 || exit 0
+
 get_sig() {
-    xrandr --query 2>/dev/null | awk '/ connected/{print $1}' | tr '\n' ','
+    xrandr --query 2>/dev/null | awk '
+        / connected/{
+            out=$1
+            dim=""
+            if (match($0, /[0-9]+mm x [0-9]+mm/)) dim=substr($0, RSTART, RLENGTH)
+            pref=""
+            next
+        }
+        out != "" && /\+/{
+            if (pref == "") pref=$1 ":" $2
+        }
+        out != "" && (/ disconnected/ || /^$/){
+            print out "(" dim "|" pref ")"
+            out=""
+        }
+        END{
+            if (out != "") print out "(" dim "|" pref ")"
+        }
+    ' | tr '\n' ','
 }
 
 prev="$(get_sig)"
 while true; do
-    sleep 3
+    sleep 2
     curr="$(get_sig)"
     if [ -n "$curr" ] && [ "$curr" != "$prev" ]; then
         prev="$curr"
         winnux-displays --auto
-        count=$(echo "$curr" | tr ',' '\n' | grep -c . || echo 1)
-        notify-send "Winnux Pantallas" "Configuración actualizada (${count} pantalla(s) conectada(s))" 2>/dev/null || true
+        count=$(xrandr --query 2>/dev/null | grep -c " connected" || echo 1)
+        notify-send "Winnux Pantallas" "Pantalla detectada y ajustada (${count} conectada(s))" 2>/dev/null || true
     fi
 done

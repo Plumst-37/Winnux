@@ -341,36 +341,45 @@ class ControlBackend(QObject):
             self._wifi_status = "Buscando redes cercanas..."
             self.changed.emit()
 
+        def parse_networks(allow_rescan: bool) -> list[dict]:
+            nets: list[dict] = []
+            saved = set(run_out(["nmcli", "-t", "-f", "NAME", "connection", "show"], {"LC_ALL": "C"}).splitlines())
+            out = run_out(
+                ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes" if allow_rescan else "no"],
+                {"LC_ALL": "C"},
+            )
+            seen: set[str] = set()
+            for line in out.splitlines():
+                parts = line.split(":", 3)
+                if len(parts) < 4:
+                    continue
+                ssid = parts[1].strip()
+                if not ssid or ssid in seen:
+                    continue
+                seen.add(ssid)
+                nets.append(
+                    {
+                        "inUse": parts[0].strip() == "*",
+                        "ssid": ssid,
+                        "signal": parts[2].strip(),
+                        "locked": bool(parts[3].strip() and parts[3].strip() != "--"),
+                        "saved": ssid in saved,
+                    }
+                )
+                if len(nets) >= 15:
+                    break
+            return nets
+
         def worker() -> None:
             self._wifi_on, self._wifi_sub = self._get_wifi_info()
-            nets: list[dict] = []
             if self._wifi_on:
-                saved = set(run_out(["nmcli", "-t", "-f", "NAME", "connection", "show"], {"LC_ALL": "C"}).splitlines())
-                out = run_out(
-                    ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes" if rescan else "no"],
-                    {"LC_ALL": "C"},
-                )
-                seen: set[str] = set()
-                for line in out.splitlines():
-                    parts = line.split(":", 3)
-                    if len(parts) < 4:
-                        continue
-                    ssid = parts[1].strip()
-                    if not ssid or ssid in seen:
-                        continue
-                    seen.add(ssid)
-                    nets.append(
-                        {
-                            "inUse": parts[0].strip() == "*",
-                            "ssid": ssid,
-                            "signal": parts[2].strip(),
-                            "locked": bool(parts[3].strip() and parts[3].strip() != "--"),
-                            "saved": ssid in saved,
-                        }
-                    )
-                    if len(nets) >= 15:
-                        break
-            self._wifi_list = nets
+                # Mostrar caché al instante antes de escanear en segundo plano
+                self._wifi_list = parse_networks(False)
+                self.changed.emit()
+                if rescan:
+                    self._wifi_list = parse_networks(True)
+            else:
+                self._wifi_list = []
             if rescan:
                 self._wifi_status = ""
             self.changed.emit()
