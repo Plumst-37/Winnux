@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Oculta polybar automáticamente cuando la ventana activa está en pantalla completa (juegos, videos, etc.).
+# Oculta polybar automáticamente cuando hay una ventana en pantalla completa (juegos, Wine/Proton, videos, etc.).
 export DISPLAY="${DISPLAY:-:0.0}"
 
 command -v xprop >/dev/null 2>&1 || exit 0
@@ -11,8 +11,23 @@ flock -n 9 || exit 0
 hidden=0
 last_poly_pid=""
 
+is_window_fullscreen() {
+    local win_id="$1" state wtype cx cy mw mh X Y WIDTH HEIGHT
+    [ -z "$win_id" ] || [ "$win_id" = "0x0" ] && return 1
+    state=$(xprop -id "$win_id" _NET_WM_STATE 2>/dev/null || true)
+    [[ "$state" == *"_NET_WM_STATE_HIDDEN"* ]] && return 1
+    wtype=$(xprop -id "$win_id" _NET_WM_WINDOW_TYPE 2>/dev/null || true)
+    if [[ "$wtype" == *"_NET_WM_WINDOW_TYPE_DESKTOP"* ]] || [[ "$wtype" == *"_NET_WM_WINDOW_TYPE_DOCK"* ]]; then
+        return 1
+    fi
+    if [[ "$state" == *"_NET_WM_STATE_FULLSCREEN"* ]]; then
+        return 0
+    fi
+    return 1
+}
+
 check_fullscreen() {
-    local poly_pid win_id state is_fs=0 cx cy mw mh X Y WIDTH HEIGHT
+    local poly_pid active_id win_id is_fs=0 client_list cx cy mw mh X Y WIDTH HEIGHT state wtype
     poly_pid=$(pgrep -x polybar 2>/dev/null | head -n 1 || true)
     [ -z "$poly_pid" ] && return 0
     if [ "$poly_pid" != "$last_poly_pid" ]; then
@@ -20,13 +35,28 @@ check_fullscreen() {
         hidden=0
     fi
 
-    win_id=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | awk '{print $NF}')
-    if [ -n "$win_id" ] && [ "$win_id" != "0x0" ]; then
-        state=$(xprop -id "$win_id" _NET_WM_STATE 2>/dev/null || true)
-        if [[ "$state" == *"_NET_WM_STATE_FULLSCREEN"* ]]; then
-            is_fs=1
-        elif command -v xdotool >/dev/null 2>&1 && command -v xrandr >/dev/null 2>&1; then
-            eval "$(xdotool getwindowgeometry --shell "$win_id" 2>/dev/null | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
+    active_id=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | awk '{print $NF}')
+    if is_window_fullscreen "$active_id"; then
+        is_fs=1
+    fi
+
+    # Wine/Proton/juegos a veces dejan _NET_ACTIVE_WINDOW=0x0; revisar también _NET_CLIENT_LIST
+    if [ "$is_fs" -eq 0 ]; then
+        client_list=$(xprop -root _NET_CLIENT_LIST 2>/dev/null | awk -F'# ' '{print $2}' | tr ',' ' ')
+        for win_id in $client_list; do
+            if is_window_fullscreen "$win_id"; then
+                is_fs=1
+                break
+            fi
+        done
+    fi
+
+    # Fallback para juegos sin bordes que cubren todo un monitor sin _NET_WM_STATE_FULLSCREEN
+    if [ "$is_fs" -eq 0 ] && [ -n "$active_id" ] && [ "$active_id" != "0x0" ] && command -v xdotool >/dev/null 2>&1 && command -v xrandr >/dev/null 2>&1; then
+        wtype=$(xprop -id "$active_id" _NET_WM_WINDOW_TYPE 2>/dev/null || true)
+        state=$(xprop -id "$active_id" _NET_WM_STATE 2>/dev/null || true)
+        if [[ "$wtype" != *"_NET_WM_WINDOW_TYPE_DESKTOP"* ]] && [[ "$wtype" != *"_NET_WM_WINDOW_TYPE_DOCK"* ]] && [[ "$state" != *"_NET_WM_STATE_MAXIMIZED_VERT"* ]]; then
+            eval "$(xdotool getwindowgeometry --shell "$active_id" 2>/dev/null | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
             if [ -n "${WIDTH:-}" ] && [ -n "${HEIGHT:-}" ]; then
                 cx=$(( ${X:-0} + WIDTH / 2 ))
                 cy=$(( ${Y:-0} + HEIGHT / 2 ))
@@ -54,7 +84,7 @@ check_fullscreen() {
 }
 
 check_fullscreen
-exec 3< <(xprop -spy -root _NET_ACTIVE_WINDOW 2>/dev/null)
+exec 3< <(exec 9>&-; exec xprop -spy -root _NET_ACTIVE_WINDOW 2>/dev/null)
 while true; do
     IFS= read -r -t 0.5 _line <&3
     rc=$?
