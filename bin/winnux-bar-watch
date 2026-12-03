@@ -9,9 +9,17 @@ exec 9>/tmp/winnux-bar-watch.lock
 flock -n 9 || exit 0
 
 hidden=0
+last_poly_pid=""
 
 check_fullscreen() {
-    local win_id state is_fs=0 cx cy mw mh
+    local poly_pid win_id state is_fs=0 cx cy mw mh X Y WIDTH HEIGHT
+    poly_pid=$(pgrep -x polybar 2>/dev/null | head -n 1 || true)
+    [ -z "$poly_pid" ] && return 0
+    if [ "$poly_pid" != "$last_poly_pid" ]; then
+        last_poly_pid="$poly_pid"
+        hidden=0
+    fi
+
     win_id=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | awk '{print $NF}')
     if [ -n "$win_id" ] && [ "$win_id" != "0x0" ]; then
         state=$(xprop -id "$win_id" _NET_WM_STATE 2>/dev/null || true)
@@ -46,6 +54,13 @@ check_fullscreen() {
 }
 
 check_fullscreen
-xprop -spy -root _NET_ACTIVE_WINDOW 2>/dev/null | while read -r _line; do
+exec 3< <(xprop -spy -root _NET_ACTIVE_WINDOW 2>/dev/null)
+while true; do
+    IFS= read -r -t 0.5 _line <&3
+    rc=$?
+    if [ "$rc" -eq 1 ]; then
+        break
+    fi
     check_fullscreen
 done
+exec 3<&-
