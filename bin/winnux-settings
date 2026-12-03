@@ -755,10 +755,60 @@ class SettingsApp(Gtk.Window):
         sw_mute.connect("notify::active", lambda sw, _: run_bg(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "1" if sw.get_active() else "0"]))
         c_aud.pack_start(self.make_row("Silenciar salida", "Silencia todo el audio del sistema.", sw_mute), False, False, 0)
 
+        out_combo = Gtk.ComboBoxText()
+        sinks_raw = run_cmd(["pactl", "list", "sinks"])
+        cur_sink: dict[str, str] = {}
+        parsed_sinks: list[dict[str, str]] = []
+        for line in sinks_raw.splitlines():
+            st = line.strip()
+            if line.startswith("Sink #"):
+                if cur_sink.get("name"):
+                    parsed_sinks.append(cur_sink)
+                cur_sink = {"name": "", "desc": "", "port": ""}
+            elif st.startswith("Name:") and not cur_sink.get("name"):
+                cur_sink["name"] = st.split(":", 1)[1].strip()
+            elif st.startswith("Description:") and not cur_sink.get("desc"):
+                cur_sink["desc"] = st.split(":", 1)[1].strip()
+            elif st.startswith("Active Port:") and not cur_sink.get("port"):
+                cur_sink["port"] = st.split(":", 1)[1].strip()
+        if cur_sink.get("name"):
+            parsed_sinks.append(cur_sink)
+        for s in parsed_sinks:
+            low = (s["name"] + " " + s["port"] + " " + s["desc"]).lower()
+            if "hdmi" in low or "displayport" in low:
+                lbl = "HDMI / DisplayPort"
+            elif "bluez" in low:
+                lbl = s["desc"] or "Bluetooth"
+            elif "usb" in low:
+                lbl = s["desc"] or "Audio USB"
+            elif "headphone" in s["port"].lower():
+                lbl = "Auriculares (PC)"
+            elif "analog" in low or "speaker" in s["port"].lower():
+                lbl = "Altavoces (PC)"
+            else:
+                lbl = s["desc"] or s["name"]
+            out_combo.append(s["name"], lbl)
+        def_sink = run_cmd(["pactl", "get-default-sink"]).strip()
+        if def_sink:
+            out_combo.set_active_id(def_sink)
+
+        def on_sink_pick(cb):
+            sname = cb.get_active_id()
+            if not sname:
+                return
+            run_cmd(["pactl", "set-default-sink", sname])
+            for ln in run_cmd(["pactl", "list", "short", "sink-inputs"]).splitlines():
+                parts = ln.split()
+                if parts:
+                    run_bg(["pactl", "move-sink-input", parts[0], sname])
+
+        out_combo.connect("changed", on_sink_pick)
+        c_aud.pack_start(self.make_row("Dispositivo de salida", "Elige entre PC, HDMI, auriculares o Bluetooth.", out_combo), False, False, 0)
+
         btn_mix = Gtk.Button(label="Mezclador avanzado")
         btn_mix.get_style_context().add_class("pill-btn")
         btn_mix.connect("clicked", lambda *_: run_bg(["pavucontrol"]))
-        c_aud.pack_start(self.make_row("Dispositivos y micrófono", "Selecciona salida HDMI, auriculares o entrada.", btn_mix), False, False, 0)
+        c_aud.pack_start(self.make_row("Dispositivos y micrófono", "Control detallado por aplicación y entrada.", btn_mix), False, False, 0)
         page.pack_start(c_aud, False, False, 0)
         return page
 

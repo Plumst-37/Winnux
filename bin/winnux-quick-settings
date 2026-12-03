@@ -217,6 +217,58 @@ def toggle_mute() -> bool:
     return True
 
 
+def list_sinks() -> list[tuple[str, str]]:
+    raw = _run(["pactl", "list", "sinks"])
+    sinks: list[dict[str, str]] = []
+    cur: dict[str, str] = {}
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if line.startswith("Sink #"):
+            if cur.get("name"):
+                sinks.append(cur)
+            cur = {"name": "", "desc": "", "port": ""}
+        elif stripped.startswith("Name:") and not cur.get("name"):
+            cur["name"] = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("Description:") and not cur.get("desc"):
+            cur["desc"] = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("Active Port:") and not cur.get("port"):
+            cur["port"] = stripped.split(":", 1)[1].strip()
+    if cur.get("name"):
+        sinks.append(cur)
+
+    result: list[tuple[str, str]] = []
+    for s in sinks:
+        low = (s["name"] + " " + s["port"] + " " + s["desc"]).lower()
+        if "hdmi" in low or "displayport" in low:
+            label = "HDMI / DisplayPort"
+        elif "bluez" in low:
+            label = s["desc"] or "Bluetooth"
+        elif "usb" in low:
+            label = s["desc"] or "Audio USB"
+        elif "headphone" in s["port"].lower():
+            label = "Auriculares (PC)"
+        elif "analog" in low or "speaker" in s["port"].lower():
+            label = "Altavoces (PC)"
+        else:
+            label = s["desc"] or s["name"]
+        result.append((s["name"], label))
+    return result
+
+
+def get_default_sink() -> str:
+    return _run(["pactl", "get-default-sink"]).strip()
+
+
+def switch_sink(sink_name: str) -> None:
+    if not _which("pactl"):
+        return
+    _run(["pactl", "set-default-sink", sink_name])
+    for line in _run(["pactl", "list", "short", "sink-inputs"]).splitlines():
+        parts = line.split()
+        if parts:
+            _run(["pactl", "move-sink-input", parts[0], sink_name])
+
+
 def _brightness_sysfs() -> int | None:
     for directory in glob.glob("/sys/class/backlight/*"):
         try:
@@ -619,6 +671,16 @@ class QuickSettings:
         self.mute_btn.connect("clicked", self.on_mute)
         row.pack_end(self.mute_btn, False, False, 0)
         box.pack_start(row, False, False, 0)
+
+        out_row = self.row()
+        out_lbl = Gtk.Label(label="Salida", xalign=0)
+        out_lbl.get_style_context().add_class("muted")
+        self.sink_combo = Gtk.ComboBoxText()
+        self.sink_combo.set_hexpand(True)
+        self.sink_combo.connect("changed", self.on_sink_changed)
+        out_row.pack_start(out_lbl, False, False, 0)
+        out_row.pack_start(self.sink_combo, True, True, 0)
+        box.pack_start(out_row, False, False, 0)
         return box
 
     def build_brightness(self):
@@ -719,6 +781,12 @@ class QuickSettings:
     def refresh_audio(self) -> None:
         self.volume_guard = True
         self.vol_scale.set_value(get_volume())
+        self.sink_combo.remove_all()
+        default_sink = get_default_sink()
+        for s_name, s_label in list_sinks():
+            self.sink_combo.append(s_name, s_label)
+        if default_sink:
+            self.sink_combo.set_active_id(default_sink)
         self.volume_guard = False
         muted = get_mute()
         self.mute_btn.set_label("Quitar mudo" if muted else "Mudo")
@@ -803,6 +871,14 @@ class QuickSettings:
     def on_mute(self, _button):
         toggle_mute()
         self.refresh_audio()
+
+    def on_sink_changed(self, combo):
+        if self.volume_guard:
+            return
+        sink_name = combo.get_active_id()
+        if sink_name:
+            switch_sink(sink_name)
+            self.refresh_audio()
 
     def on_brightness(self, scale):
         if not self.brightness_guard:
