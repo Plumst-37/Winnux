@@ -31,14 +31,26 @@ if command -v xrandr >/dev/null 2>&1 && command -v gsettings >/dev/null 2>&1; th
     fi
 fi
 
-# Una sola barra, siempre en el monitor principal (evita duplicados)
+# Una sola barra, siempre en el monitor principal (o el inferior si están apilados verticalmente)
 PRIMARY=""
 if command -v xrandr >/dev/null 2>&1; then
-    PRIMARY=$(xrandr --query 2>/dev/null | awk '/ connected primary/{print $1; exit}')
-    [ -z "$PRIMARY" ] && PRIMARY=$(xrandr --query 2>/dev/null | awk '/ connected/{print $1; exit}')
+    PRIMARY=$(xrandr --query 2>/dev/null | awk '
+        / connected/{
+            name=$1; is_p=0; geom=""
+            for(i=1;i<=NF;i++){
+                if($i=="primary") is_p=1
+                if($i~/^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) geom=$i
+            }
+            if(geom!=""){
+                split(geom,a,"[x+]")
+                bot=a[4]+a[2]
+                print is_p, bot, name
+            }
+        }' | sort -k2,2nr -k1,1nr | awk 'NR==1{print $3}')
 fi
 if [ -n "$PRIMARY" ]; then
     MONITOR="$PRIMARY" polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
 else
     polybar --config="${CONFIG_DIR}/polybar/config.ini" winnux >/dev/null 2>&1 9>&- &
 fi
+command -v xfdesktop >/dev/null 2>&1 && xfdesktop --reload >/dev/null 2>&1 9>&- &

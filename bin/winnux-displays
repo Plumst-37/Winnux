@@ -55,7 +55,23 @@ def refresh_desktop(start_bar: bool = True) -> None:
     theme = get_theme()
     wp = os.path.join(CONFIG_DIR, "wallpapers", f"{'luma' if IS_LUMA else 'winnux'}-{theme}.png")
     if os.path.exists(wp):
-        subprocess.Popen(["feh", "--bg-fill", wp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            props = subprocess.check_output(
+                ["xfconf-query", "-c", "xfce4-desktop", "-l"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).splitlines()
+            for prop in props:
+                if prop.endswith(("/last-image", "/last-single-image", "/image-path")):
+                    subprocess.run(
+                        ["xfconf-query", "-c", "xfce4-desktop", "-p", prop, "-s", wp],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+        except Exception:
+            pass
+        subprocess.Popen(["xfdesktop", "--reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if start_bar:
         launch = os.path.join(CONFIG_DIR, "polybar", "launch.sh")
         if os.path.exists(launch):

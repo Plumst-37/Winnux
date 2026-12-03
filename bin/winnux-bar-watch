@@ -5,10 +5,13 @@ export DISPLAY="${DISPLAY:-:0.0}"
 command -v xprop >/dev/null 2>&1 || exit 0
 command -v polybar-msg >/dev/null 2>&1 || exit 0
 
+exec 9>/tmp/winnux-bar-watch.lock
+flock -n 9 || exit 0
+
 hidden=0
 
 check_fullscreen() {
-    local win_id state geom_w geom_h mon_w mon_h is_fs=0
+    local win_id state is_fs=0 cx cy mw mh
     win_id=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | awk '{print $NF}')
     if [ -n "$win_id" ] && [ "$win_id" != "0x0" ]; then
         state=$(xprop -id "$win_id" _NET_WM_STATE 2>/dev/null || true)
@@ -17,8 +20,18 @@ check_fullscreen() {
         elif command -v xdotool >/dev/null 2>&1 && command -v xrandr >/dev/null 2>&1; then
             eval "$(xdotool getwindowgeometry --shell "$win_id" 2>/dev/null | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
             if [ -n "${WIDTH:-}" ] && [ -n "${HEIGHT:-}" ]; then
-                read -r mon_w mon_h < <(xrandr --query 2>/dev/null | awk '/ connected/{for(i=1;i<=NF;i++) if($i~/^[0-9]+x[0-9]+\+/){split($i,a,"[x+]"); print a[1], a[2]; exit}}')
-                if [ -n "${mon_w:-}" ] && [ "$WIDTH" -ge "$((mon_w - 4))" ] && [ "$HEIGHT" -ge "$((mon_h - 4))" ]; then
+                cx=$(( ${X:-0} + WIDTH / 2 ))
+                cy=$(( ${Y:-0} + HEIGHT / 2 ))
+                read -r mw mh < <(xrandr --query 2>/dev/null | awk -v cx="$cx" -v cy="$cy" '
+                    / connected/{
+                        for(i=1;i<=NF;i++) if($i~/^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/){
+                            split($i,a,"[x+]")
+                            if(cx>=a[3] && cx<a[3]+a[1] && cy>=a[4] && cy<a[4]+a[2]){
+                                print a[1], a[2]; exit
+                            }
+                        }
+                    }')
+                if [ -n "${mw:-}" ] && [ "$WIDTH" -ge "$((mw - 4))" ] && [ "$HEIGHT" -ge "$((mh - 4))" ]; then
                     is_fs=1
                 fi
             fi
