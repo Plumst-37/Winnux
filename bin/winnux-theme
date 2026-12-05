@@ -23,45 +23,66 @@ apply_theme() {
     save_state
 
     if [ "$target" = "dark" ]; then
-        XFWM_THEME="Winnux-Dark"
-        GTK_THEME="Adwaita-dark"
+        if [ -d "${HOME}/.themes/WhiteSur-Dark" ] || [ -d "/usr/share/themes/WhiteSur-Dark" ]; then
+            XFWM_THEME="WhiteSur-Dark"
+            GTK_THEME="WhiteSur-Dark"
+        else
+            XFWM_THEME="Winnux-Dark"
+            GTK_THEME="Adwaita-dark"
+        fi
         ICON_THEME="Papirus-Dark"
         GTK_DARK="1"
+        GTK4_CSS="${HOME}/.config/gtk-4.0/gtk-Dark.css"
     else
-        XFWM_THEME="Winnux-Light"
-        GTK_THEME="Adwaita"
+        if [ -d "${HOME}/.themes/WhiteSur-Light" ] || [ -d "/usr/share/themes/WhiteSur-Light" ]; then
+            XFWM_THEME="WhiteSur-Light"
+            GTK_THEME="WhiteSur-Light"
+        else
+            XFWM_THEME="Winnux-Light"
+            GTK_THEME="Adwaita"
+        fi
         ICON_THEME="Papirus-Light"
         GTK_DARK="0"
+        GTK4_CSS="${HOME}/.config/gtk-4.0/gtk-Light.css"
     fi
 
-    # Ventanas, GTK e iconos de XFCE
+    # Ventanas, GTK, cursor e iconos de XFCE
     if command -v xfconf-query >/dev/null 2>&1; then
         xfconf-query -c xfwm4 -p /general/theme -s "$XFWM_THEME" 2>/dev/null || true
         xfconf-query -c xsettings -p /Net/ThemeName -s "$GTK_THEME" 2>/dev/null || true
         xfconf-query -c xsettings -p /Net/IconThemeName -s "$ICON_THEME" 2>/dev/null || true
+        if [ -d "${HOME}/.icons/WhiteSur-cursors" ] || [ -d "/usr/share/icons/WhiteSur-cursors" ]; then
+            xfconf-query -c xsettings -p /Net/CursorThemeName -s "WhiteSur-cursors" 2>/dev/null || true
+        fi
     fi
 
-    if [ -f "${HOME}/.config/gtk-3.0/settings.ini" ]; then
-        sed -i "s|^gtk-theme-name=.*|gtk-theme-name=${GTK_THEME}|" "${HOME}/.config/gtk-3.0/settings.ini"
-        sed -i "s|^gtk-application-prefer-dark-theme=.*|gtk-application-prefer-dark-theme=${GTK_DARK}|" "${HOME}/.config/gtk-3.0/settings.ini"
+    for ini in "${HOME}/.config/gtk-3.0/settings.ini" "${HOME}/.config/gtk-4.0/settings.ini"; do
+        if [ -f "$ini" ]; then
+            sed -i "s|^gtk-theme-name=.*|gtk-theme-name=${GTK_THEME}|" "$ini"
+            sed -i "s|^gtk-application-prefer-dark-theme=.*|gtk-application-prefer-dark-theme=${GTK_DARK}|" "$ini"
+        fi
+    done
+
+    if [ -f "$GTK4_CSS" ]; then
+        ln -sf "$GTK4_CSS" "${HOME}/.config/gtk-4.0/gtk.css"
     fi
 
     # Colores de Rofi y Polybar
     ln -sf "${CONFIG_DIR}/rofi/colors-${target}.rasi" "${CONFIG_DIR}/rofi/colors.rasi"
     ln -sf "${CONFIG_DIR}/polybar/colors-${target}.ini" "${CONFIG_DIR}/polybar/colors.ini"
     if [ -x "${CONFIG_DIR}/polybar/launch.sh" ]; then
-        "${CONFIG_DIR}/polybar/launch.sh" &
+        setsid -f "${CONFIG_DIR}/polybar/launch.sh" >/dev/null 2>&1
     fi
 
-    # Cambiar fondo de pantalla en XFCE y en el root X11
+    # Cambiar fondo de pantalla en XFCE sin usar feh (evita desincronización)
     WALLPAPER="${CONFIG_DIR}/wallpapers/winnux-${target}.png"
     if [ -f "$WALLPAPER" ]; then
         if command -v xfconf-query >/dev/null 2>&1; then
-            for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/last-image$'); do
+            for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/(last-image|last-single-image|image-path)$'); do
                 xfconf-query -c xfce4-desktop -p "$prop" -s "$WALLPAPER" 2>/dev/null || true
             done
         fi
-        command -v feh >/dev/null 2>&1 && feh --bg-fill "$WALLPAPER" 2>/dev/null || true
+        command -v xfdesktop >/dev/null 2>&1 && xfdesktop --reload >/dev/null 2>&1 || true
     fi
 
     notify-send "Winnux" "Tema cambiado a modo $([ "$target" = "dark" ] && echo "Oscuro" || echo "Claro")" 2>/dev/null || true

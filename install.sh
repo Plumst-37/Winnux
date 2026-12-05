@@ -308,9 +308,16 @@ OnlyShowIn=Winnux;XFCE;
 X-XFCE-Autostart-Override=true
 EOF
 
-# Tema de ventanas XFWM4 unificado (Winnux-Dark / Winnux-Light)
+# Tema de ventanas XFWM4 unificado (Winnux-Dark / Winnux-Light) y WhiteSur-gtk-theme
 [ -d "${SCRIPT_DIR}/themes/Winnux-Dark" ] && cp -rf "${SCRIPT_DIR}/themes/Winnux-Dark" "${HOME}/.themes/"
 [ -d "${SCRIPT_DIR}/themes/Winnux-Light" ] && cp -rf "${SCRIPT_DIR}/themes/Winnux-Light" "${HOME}/.themes/"
+if [ ! -d "${HOME}/.themes/WhiteSur-Dark" ] && command -v git >/dev/null 2>&1 && command -v sassc >/dev/null 2>&1; then
+    ws_tmp="$(mktemp -d)"
+    if git clone --depth 1 https://github.com/vinceliuice/WhiteSur-gtk-theme.git "${ws_tmp}/ws" >/dev/null 2>&1; then
+        "${ws_tmp}/ws/install.sh" -c dark -c light -l >/dev/null 2>&1 || true
+    fi
+    rm -rf "$ws_tmp"
+fi
 
 # Respaldar configuración XFCE previa si existía
 if [ -d "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" ] && [ ! -f "${HOME}/.config/xfce4/.winnux_configured" ]; then
@@ -348,6 +355,7 @@ fi
 # Lanzadores e integración de doble clic Windows (.exe/.msi/.bat/.lnk) aislada a Winnux
 APP_DIR="${HOME}/.local/share/applications"
 mkdir -p "${APP_DIR}"
+install -m 644 "${SCRIPT_DIR}/config/applications/winnux-programas.desktop" "${APP_DIR}/winnux-programas.desktop"
 
 cat > "${APP_DIR}/winnux-settings.desktop" <<EOF
 [Desktop Entry]
