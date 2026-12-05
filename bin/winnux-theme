@@ -54,6 +54,12 @@ apply_theme() {
     if command -v gsettings >/dev/null 2>&1 && [ -d "${HOME}/.local/share/plank/themes/${PLANK_THEME}" ]; then
         gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ theme "$PLANK_THEME" 2>/dev/null || true
     fi
+    if command -v gsettings >/dev/null 2>&1 && gsettings list-schemas 2>/dev/null | grep -q "org.gnome.desktop.interface"; then
+        gsettings set org.gnome.desktop.interface gtk-theme "$GTK_THEME" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface icon-theme "$ICON_THEME" 2>/dev/null || true
+        gsettings set org.gnome.desktop.interface color-scheme "$([ "$target" = "dark" ] && echo "prefer-dark" || echo "default")" 2>/dev/null || true
+        gsettings set org.gnome.shell.extensions.user-theme name "$GTK_THEME" 2>/dev/null || true
+    fi
 
     for ini in "${HOME}/.config/gtk-3.0/settings.ini" "${HOME}/.config/gtk-4.0/settings.ini"; do
         if [ -f "$ini" ]; then
