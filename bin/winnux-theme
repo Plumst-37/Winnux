@@ -23,26 +23,20 @@ apply_theme() {
     save_state
 
     if [ "$target" = "dark" ]; then
-        if [ -d "${HOME}/.themes/WhiteSur-Dark" ] || [ -d "/usr/share/themes/WhiteSur-Dark" ]; then
-            XFWM_THEME="WhiteSur-Dark"
-            GTK_THEME="WhiteSur-Dark"
-        else
-            XFWM_THEME="Winnux-Dark"
-            GTK_THEME="Adwaita-dark"
-        fi
-        ICON_THEME="Papirus-Dark"
+        XFWM_THEME="WhiteSur-Dark"
+        GTK_THEME="WhiteSur-Dark"
+        ICON_THEME="WhiteSur-dark"
+        PLANK_THEME="WhiteSur-Dark"
         GTK_DARK="1"
+        PANEL_DARK="true"
         GTK4_CSS="${HOME}/.config/gtk-4.0/gtk-Dark.css"
     else
-        if [ -d "${HOME}/.themes/WhiteSur-Light" ] || [ -d "/usr/share/themes/WhiteSur-Light" ]; then
-            XFWM_THEME="WhiteSur-Light"
-            GTK_THEME="WhiteSur-Light"
-        else
-            XFWM_THEME="Winnux-Light"
-            GTK_THEME="Adwaita"
-        fi
-        ICON_THEME="Papirus-Light"
+        XFWM_THEME="WhiteSur-Light"
+        GTK_THEME="WhiteSur-Light"
+        ICON_THEME="WhiteSur-light"
+        PLANK_THEME="WhiteSur-Light"
         GTK_DARK="0"
+        PANEL_DARK="false"
         GTK4_CSS="${HOME}/.config/gtk-4.0/gtk-Light.css"
     fi
 
@@ -51,14 +45,20 @@ apply_theme() {
         xfconf-query -c xfwm4 -p /general/theme -s "$XFWM_THEME" 2>/dev/null || true
         xfconf-query -c xsettings -p /Net/ThemeName -s "$GTK_THEME" 2>/dev/null || true
         xfconf-query -c xsettings -p /Net/IconThemeName -s "$ICON_THEME" 2>/dev/null || true
+        xfconf-query -c xfce4-panel -p /panels/dark-mode -n -t bool -s "$PANEL_DARK" 2>/dev/null || true
         if [ -d "${HOME}/.icons/WhiteSur-cursors" ] || [ -d "/usr/share/icons/WhiteSur-cursors" ]; then
             xfconf-query -c xsettings -p /Net/CursorThemeName -s "WhiteSur-cursors" 2>/dev/null || true
         fi
     fi
 
+    if command -v gsettings >/dev/null 2>&1 && [ -d "${HOME}/.local/share/plank/themes/${PLANK_THEME}" ]; then
+        gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ theme "$PLANK_THEME" 2>/dev/null || true
+    fi
+
     for ini in "${HOME}/.config/gtk-3.0/settings.ini" "${HOME}/.config/gtk-4.0/settings.ini"; do
         if [ -f "$ini" ]; then
             sed -i "s|^gtk-theme-name=.*|gtk-theme-name=${GTK_THEME}|" "$ini"
+            sed -i "s|^gtk-icon-theme-name=.*|gtk-icon-theme-name=${ICON_THEME}|" "$ini"
             sed -i "s|^gtk-application-prefer-dark-theme=.*|gtk-application-prefer-dark-theme=${GTK_DARK}|" "$ini"
         fi
     done
@@ -67,12 +67,8 @@ apply_theme() {
         ln -sf "$GTK4_CSS" "${HOME}/.config/gtk-4.0/gtk.css"
     fi
 
-    # Colores de Rofi y Polybar
+    # Colores de Rofi
     ln -sf "${CONFIG_DIR}/rofi/colors-${target}.rasi" "${CONFIG_DIR}/rofi/colors.rasi"
-    ln -sf "${CONFIG_DIR}/polybar/colors-${target}.ini" "${CONFIG_DIR}/polybar/colors.ini"
-    if [ -x "${CONFIG_DIR}/polybar/launch.sh" ]; then
-        setsid -f "${CONFIG_DIR}/polybar/launch.sh" >/dev/null 2>&1
-    fi
 
     # Cambiar fondo de pantalla en XFCE sin usar feh (evita desincronización)
     WALLPAPER="${CONFIG_DIR}/wallpapers/winnux-${target}.png"

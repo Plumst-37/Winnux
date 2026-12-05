@@ -64,13 +64,13 @@ if command -v xinput >/dev/null 2>&1; then
     ) &
 fi
 
-# Una sola barra inferior (Polybar): retira el panel XFCE y lanza la cápsula flotante
+# Entorno WhiteSur + Plank inferior + panel superior nativo + todas las funciones Winnux
 (
     sleep 2
-    pkill -x xfce4-panel 2>/dev/null || true
+    pkill -x polybar 2>/dev/null || true
+    pkill -f "winnux-bar-watch" 2>/dev/null || true
     pkill -x plank 2>/dev/null || true
     if command -v xfconf-query >/dev/null 2>&1; then
-        xfconf-query -c xfce4-session -p /sessions/Failsafe/Client2_Command -s true -t string 2>/dev/null || true
         # Estabilidad de pantalla (VSync XPresent) y sin perfiles guardados que desincronicen monitores
         xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true 2>/dev/null || true
         xfconf-query -c xfwm4 -p /general/vblank_mode -n -t string -s xpresent 2>/dev/null || true
@@ -81,13 +81,17 @@ fi
     if command -v winnux-displays >/dev/null 2>&1; then
         winnux-displays --auto --no-bar >/dev/null 2>&1 || true
     fi
-    if [ -x "${CONFIG_DIR}/polybar/launch.sh" ]; then
-        "${CONFIG_DIR}/polybar/launch.sh"
+    if command -v winnux-theme >/dev/null 2>&1; then
+        winnux-theme "${THEME}" >/dev/null 2>&1 || true
+    fi
+    if command -v xfce4-panel >/dev/null 2>&1 && ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+        xfce4-panel >/dev/null 2>&1 &
     fi
     if command -v gsettings >/dev/null 2>&1 && command -v plank >/dev/null 2>&1; then
         PLANK="net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
-        gsettings set "$PLANK" theme "Winnux-Glass" 2>/dev/null || true
-        gsettings set "$PLANK" position "top" 2>/dev/null || true
+        PLANK_THEME=$([ "$THEME" = "light" ] && echo "WhiteSur-Light" || echo "WhiteSur-Dark")
+        gsettings set "$PLANK" theme "$PLANK_THEME" 2>/dev/null || true
+        gsettings set "$PLANK" position "bottom" 2>/dev/null || true
         gsettings set "$PLANK" alignment "center" 2>/dev/null || true
         gsettings set "$PLANK" hide-mode "intelligent" 2>/dev/null || true
         gsettings set "$PLANK" zoom-enabled true 2>/dev/null || true
@@ -100,17 +104,13 @@ fi
         xcape -t 500 -e 'Super_L=F12' >/dev/null 2>&1 &
     fi
     if command -v winnux-launchpad >/dev/null 2>&1; then
-        pkill -f "winnux-launchpad --daemon" 2>/dev/null || true
+        pkill -f "winnux-launchpad-daemon" 2>/dev/null || true
         winnux-launchpad --daemon >/dev/null 2>&1 &
     fi
     if command -v winnux-control >/dev/null 2>&1; then
         winnux-control --daemon >/dev/null 2>&1 &
     fi
-    pkill -x winnux-bar-watch 2>/dev/null || true
-    if command -v winnux-bar-watch >/dev/null 2>&1; then
-        winnux-bar-watch >/dev/null 2>&1 &
-    fi
-    pkill -f winnux-displays-watch 2>/dev/null || true
+    pkill -f "winnux-displays-watch" 2>/dev/null || true
     if command -v winnux-displays-watch >/dev/null 2>&1; then
         winnux-displays-watch >/dev/null 2>&1 &
     fi
