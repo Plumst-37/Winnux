@@ -278,13 +278,8 @@ mkdir -p "${CONFIG_DEST}" "${BIN_DEST}" "${HOME}/.config/xfce4/xfconf/xfce-perch
 cp -rf "${SCRIPT_DIR}/wallpapers" "${CONFIG_DEST}/"
 [ -f "${SCRIPT_DIR}/config/winnux-profiles.json" ] && cp -f "${SCRIPT_DIR}/config/winnux-profiles.json" "${CONFIG_DEST}/winnux-profiles.json"
 
-# Barra inferior Polybar (cápsula flotante) y limpieza de autostart heredado
-mkdir -p "${CONFIG_DEST}/polybar"
-cp -f "${SCRIPT_DIR}/config/polybar/"*.ini "${SCRIPT_DIR}/config/polybar/launch.sh" "${CONFIG_DEST}/polybar/"
-chmod +x "${CONFIG_DEST}/polybar/launch.sh"
-[ -e "${CONFIG_DEST}/polybar/colors.ini" ] || ln -sf "${CONFIG_DEST}/polybar/colors-dark.ini" "${CONFIG_DEST}/polybar/colors.ini"
-mkdir -p "${HOME}/.local/share/plank/themes/Winnux-Glass"
-[ -f "${SCRIPT_DIR}/themes/plank/Winnux-Glass/dock.theme" ] && cp -f "${SCRIPT_DIR}/themes/plank/Winnux-Glass/dock.theme" "${HOME}/.local/share/plank/themes/Winnux-Glass/dock.theme"
+# Entorno WhiteSur + Plank inferior + panel superior nativo y limpieza de autostart heredado
+rm -rf "${CONFIG_DEST}/polybar" "${BIN_DEST}/winnux-bar-watch" "${HOME}/.local/share/plank/themes/Winnux-Glass" "${HOME}/.themes/Winnux-Dark" "${HOME}/.themes/Winnux-Light"
 mkdir -p "${HOME}/.config/autostart"
 rm -f "${HOME}/.config/autostart/polybar.desktop" "${HOME}/.config/autostart/plank.desktop"
 cat > "${HOME}/.config/autostart/nm-applet.desktop" <<'EOF'
@@ -302,21 +297,25 @@ EOF
 cat > "${HOME}/.config/autostart/winnux-desktop.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Winnux Desktop Bar & Dock
-Exec=sh -c 'sleep 1.5; pkill -x xfce4-panel 2>/dev/null || true; "${CONFIG_DEST}/polybar/launch.sh"; command -v plank >/dev/null 2>&1 && { pkill -x plank 2>/dev/null || true; plank >/dev/null 2>&1 & }; command -v xcape >/dev/null 2>&1 && { pkill -x xcape 2>/dev/null || true; xcape -e "Super_L=F12" >/dev/null 2>&1 & }; command -v winnux-control >/dev/null 2>&1 && { winnux-control --daemon >/dev/null 2>&1 & }; command -v winnux-bar-watch >/dev/null 2>&1 && { pkill -x winnux-bar-watch 2>/dev/null || true; winnux-bar-watch >/dev/null 2>&1 & }; if [ -f "${CONFIG_DEST}/wallpapers/winnux-dark.png" ] && command -v xfconf-query >/dev/null 2>&1; then for p in \$(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E "/(last-image|last-single-image|image-path)\$"); do c="\$(xfconf-query -c xfce4-desktop -p "\$p" 2>/dev/null || true)"; [ -z "\$c" ] || [[ "\$c" == */usr/share/* ]] && xfconf-query -c xfce4-desktop -p "\$p" -s "${CONFIG_DEST}/wallpapers/winnux-dark.png" 2>/dev/null || true; done; fi'
+Name=Winnux WhiteSur Desktop & Dock
+Exec=sh -c 'sleep 1.5; command -v plank >/dev/null 2>&1 && { pkill -x plank 2>/dev/null || true; plank >/dev/null 2>&1 & }; command -v xcape >/dev/null 2>&1 && { pkill -x xcape 2>/dev/null || true; xcape -t 500 -e "Super_L=F12" >/dev/null 2>&1 & }; command -v winnux-launchpad >/dev/null 2>&1 && { winnux-launchpad --daemon >/dev/null 2>&1 & }; command -v winnux-control >/dev/null 2>&1 && { winnux-control --daemon >/dev/null 2>&1 & }; command -v winnux-displays-watch >/dev/null 2>&1 && { winnux-displays-watch >/dev/null 2>&1 & }'
 OnlyShowIn=Winnux;XFCE;
 X-XFCE-Autostart-Override=true
 EOF
 
-# Tema de ventanas XFWM4 unificado (Winnux-Dark / Winnux-Light) y WhiteSur-gtk-theme
-[ -d "${SCRIPT_DIR}/themes/Winnux-Dark" ] && cp -rf "${SCRIPT_DIR}/themes/Winnux-Dark" "${HOME}/.themes/"
-[ -d "${SCRIPT_DIR}/themes/Winnux-Light" ] && cp -rf "${SCRIPT_DIR}/themes/Winnux-Light" "${HOME}/.themes/"
+# WhiteSur-gtk-theme, WhiteSur-icon-theme y WhiteSur-wallpapers
 if [ ! -d "${HOME}/.themes/WhiteSur-Dark" ] && command -v git >/dev/null 2>&1 && command -v sassc >/dev/null 2>&1; then
     ws_tmp="$(mktemp -d)"
     if git clone --depth 1 https://github.com/vinceliuice/WhiteSur-gtk-theme.git "${ws_tmp}/ws" >/dev/null 2>&1; then
         "${ws_tmp}/ws/install.sh" -c dark -c light -l >/dev/null 2>&1 || true
+        "${ws_tmp}/ws/tweaks.sh" -F -c dark -c light >/dev/null 2>&1 || true
     fi
     rm -rf "$ws_tmp"
+fi
+if [ -d "${HOME}/.themes/WhiteSur-Dark/plank" ]; then
+    mkdir -p "${HOME}/.local/share/plank/themes"
+    cp -rf "${HOME}/.themes/WhiteSur-Dark/plank" "${HOME}/.local/share/plank/themes/WhiteSur-Dark"
+    [ -d "${HOME}/.themes/WhiteSur-Light/plank" ] && cp -rf "${HOME}/.themes/WhiteSur-Light/plank" "${HOME}/.local/share/plank/themes/WhiteSur-Light"
 fi
 
 # Respaldar configuración XFCE previa si existía
