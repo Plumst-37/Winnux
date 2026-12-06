@@ -14,12 +14,13 @@ if __name__ == "__main__" and "--daemon" not in sys.argv:
         try:
             with open(PID_FILE, "r", encoding="utf-8") as f:
                 old_pid = int(f.read().strip())
-            os.kill(old_pid, signal.SIGUSR1)
+            sig = signal.SIGUSR2 if "--show" in sys.argv else signal.SIGUSR1
+            os.kill(old_pid, sig)
             sys.exit(0)
         except (OSError, ValueError):
             pass
 
-from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, Qt, QSocketNotifier, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QCursor, QGuiApplication
 from PySide6.QtQuick import QQuickView
 
@@ -545,15 +546,26 @@ if __name__ == "__main__":
     def handle_sigusr1(*_args) -> None:
         QTimer.singleShot(0, lambda: view.hide() if view.isVisible() else position_and_show())
 
-    signal.signal(signal.SIGUSR1, handle_sigusr1)
+    def handle_sigusr2(*_args) -> None:
+        QTimer.singleShot(0, lambda: backend.refreshAsync() if view.isVisible() else position_and_show())
 
-    # Timer ligero para procesar señales POSIX en el loop de Qt
-    sig_timer = QTimer()
-    sig_timer.start(100)
-    sig_timer.timeout.connect(lambda: None)
+    signal.signal(signal.SIGUSR1, handle_sigusr1)
+    signal.signal(signal.SIGUSR2, handle_sigusr2)
+
+    # Despierta Qt sólo al recibir una señal POSIX.
+    signal_read, signal_write = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    previous_wakeup = signal.set_wakeup_fd(signal_write)
+    signal_notifier = QSocketNotifier(signal_read, QSocketNotifier.Type.Read)
+    signal_notifier.activated.connect(lambda *_: os.read(signal_read, 4096))
 
     view.activeChanged.connect(lambda: view.hide() if not view.isActive() else None)
     if not daemon_mode:
         position_and_show()
 
-    sys.exit(app.exec())
+    try:
+        sys.exit(app.exec())
+    finally:
+        signal.set_wakeup_fd(previous_wakeup)
+        signal_notifier.setEnabled(False)
+        os.close(signal_read)
+        os.close(signal_write)

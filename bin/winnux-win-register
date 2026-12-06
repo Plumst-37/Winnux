@@ -17,7 +17,8 @@ import tkinter.font as tkfont
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-FPS_LIMITS = ("auto", "30", "45", "60", "90", "110", "120")
+FPS_LIMITS = ("auto", "30", "45", "60", "90", "110")
+FSR_MODES = ("0", "1", "2", "3", "4")  # 0=off, 1=calidad, 2=balanceado, 3=rendimiento, 4=ultra
 WINDOWS_VERSIONS = {
     "win11": "Windows 11",
     "win10": "Windows 10",
@@ -79,6 +80,8 @@ def get_registered_entry(vessel_dir, target_path):
                                 "vsync": parts[8].strip() if db_path == candidates[0] and len(parts) >= 9 else "auto",
                                 "fps": parts[9].strip() if db_path == candidates[0] and len(parts) >= 10 else "auto",
                                 "hud": parts[10].strip() if db_path == candidates[0] and len(parts) >= 11 else "off",
+                                "fsr": parts[11].strip() if db_path == candidates[0] and len(parts) >= 12 else "0",
+                                "thermal": parts[12].strip() if db_path == candidates[0] and len(parts) >= 13 else "balanced",
                             }
         except Exception:
             pass
@@ -195,7 +198,7 @@ def missing_wine_libraries(log_file):
     return list(names.values())
 
 
-def save_to_db(vessel_dir, name, target_path, winver, category, renderer="auto", gpu="auto", vsync="auto", fps="auto", hud="off"):
+def save_to_db(vessel_dir, name, target_path, winver, category, renderer="auto", gpu="auto", vsync="auto", fps="auto", hud="off", fsr="0", thermal="balanced"):
     target_real = os.path.realpath(target_path)
     target_base = os.path.basename(target_real).lower()
     entry = f"{name}|{target_path}|compartido|{winver}|off|{category}"
@@ -227,7 +230,7 @@ def save_to_db(vessel_dir, name, target_path, winver, category, renderer="auto",
             ) as output:
                 temp_path = output.name
                 try:
-                    saved_entry = f"{entry}|{renderer}|{gpu}|{vsync}|{fps}|{hud}" if db_path == db_targets[0] else entry
+                    saved_entry = f"{entry}|{renderer}|{gpu}|{vsync}|{fps}|{hud}|{fsr}|{thermal}" if db_path == db_targets[0] else entry
                     output.writelines([*lines, saved_entry + "\n"])
                     output.close()
                     os.replace(temp_path, db_path)
@@ -276,16 +279,18 @@ def main():
     info = analyze_exe(vessel_dir, target_path)
     matched_profile = None
     readiness = None
+    compat_mod = None
     try:
         import importlib.util
         compat_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "winnux-compat-check")
         if os.path.isfile(compat_path):
             loader = importlib.machinery.SourceFileLoader("winnux_compat_check", compat_path)
             spec = importlib.util.spec_from_loader(loader.name, loader)
-            compat_mod = importlib.util.module_from_spec(spec)
-            loader.exec_module(compat_mod)
+            loaded = importlib.util.module_from_spec(spec)
+            loader.exec_module(loaded)
+            compat_mod = loaded
             matched_profile = compat_mod.match_profile(target_path, info)
-            readiness = compat_mod.hardware_readiness()
+
     except Exception:
         pass
 
@@ -302,6 +307,72 @@ def main():
         if (existing and existing["category"] in ("programa", "juego"))
         else (matched_profile.get("category", info["category"]) if matched_profile else info["category"])
     )
+
+    extension = os.path.splitext(target_path)[1].lower()
+    saved_renderer = existing["renderer"] if existing else "auto"
+    saved_fsr = existing.get("fsr", "0") if existing else "0"
+    saved_thermal = existing.get("thermal", "balanced") if existing else "balanced"
+    default_prefix = os.environ.get("WINEPREFIX") or os.path.expanduser("~/.local/share/winnux/wineprefix")
+    default_drive = os.path.realpath(os.path.join(default_prefix, "drive_c"))
+    dxvk_drive = os.path.realpath(os.path.expanduser("~/.local/share/winnux/wineprefix-dxvk/drive_c"))
+    installed_in_dxvk = os.path.commonpath((target_path, dxvk_drive)) == dxvk_drive
+    installed_in_wine = os.path.commonpath((target_path, default_drive)) == default_drive
+    launcher = Path(__file__).resolve().with_name("winnux-win-run")
+    try:
+        dxvk_available = subprocess.run(
+            [str(launcher), "--check-dxvk"], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=2,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        dxvk_available = False
+    can_use_dxvk = saved_renderer == "dxvk" or installed_in_dxvk or dxvk_available
+    graphics_api = re.sub(r"[^a-z0-9]", "", info["api"].lower())
+    profile_renderer = (matched_profile or {}).get("renderer") if default_cat == "juego" else None
+    if not graphics_api and not installed_in_dxvk and profile_renderer == "wine-d3d12":
+        graphics_api = "d3d12"
+    uses_d3d12 = graphics_api in ("dx12", "d3d12", "directx12", "direct3d12")
+    uses_opengl_or_vulkan = graphics_api in ("opengl", "vulkan")
+    can_compare_renderers = not uses_d3d12 and not uses_opengl_or_vulkan
+    uses_legacy_d3d = re.fullmatch(r"(?:(?:d3d|dx|direct3d|directx)(?:8|9|10(?:1)?|11))+", graphics_api) is not None
+    recommend_game_renderer = (
+        not existing and extension == ".exe" and not installed_in_wine and not installed_in_dxvk
+        and can_compare_renderers and graphics_api != "multiple" and (dxvk_available or uses_legacy_d3d or profile_renderer in ("dxvk", "wined3d"))
+    )
+    if not existing and extension == ".exe" and uses_d3d12:
+        saved_renderer = "wine-d3d12"
+    elif not existing and extension == ".exe" and uses_opengl_or_vulkan and not installed_in_dxvk:
+        saved_renderer = "wine"
+    elif installed_in_dxvk and saved_renderer not in ("wined3d", "wined3d-dxvk", "wine-d3d12"):
+        saved_renderer = "dxvk"
+
+    def recommended_renderer():
+        if profile_renderer == "wined3d" and shutil.which("wine"):
+            return "wined3d"
+        if dxvk_available and has_dxvk_vulkan_adapter():
+            return "dxvk"
+        if (uses_legacy_d3d or profile_renderer == "dxvk") and shutil.which("wine"):
+            return "wined3d"
+        return "auto"
+
+    if recommend_game_renderer and default_cat == "juego" and saved_renderer == "auto":
+        saved_renderer = recommended_renderer()
+    preferred_gpu = existing["gpu"] if existing else (matched_profile or {}).get("gpu")
+    if not existing and (default_cat != "juego" or extension != ".exe"):
+        preferred_gpu = "auto"
+
+    if (not existing and not reconfigure and not error_code and extension == ".exe"
+            and default_cat == "juego" and (matched_profile or {}).get("verdict") != "bloqueado_anticheat"
+            and not any(char in clean_name + target_path for char in "|\r\n")):
+        try:
+            save_to_db(vessel_dir, clean_name, target_path, default_winver, default_cat, saved_renderer,
+                       "dedicated" if preferred_gpu == "dedicated" else "auto", "auto", "auto", "off", "0", "balanced")
+        except OSError:
+            pass  # El diálogo permite revisar el perfil y volver a intentar guardarlo.
+        else:
+            return
+
+    if compat_mod is not None:
+        readiness = compat_mod.hardware_readiness()
 
     root = tk.Tk()
     root.title("Winnux — Compatibilidad con Windows")
@@ -334,7 +405,6 @@ def main():
 
     header_txt = "Configurar aplicación de Windows" if reconfigure else "Archivo de Windows"
     tk.Label(body, text=header_txt, font=(font_family, 13, "bold"), fg=fg, bg=bg).pack(pady=(16, 2))
-    extension = os.path.splitext(target_path)[1].lower()
     file_type = {".msi": "Instalador MSI", ".bat": "Script por lotes", ".cmd": "Script por lotes",
                  ".lnk": "Acceso directo"}.get(extension, "Arquitectura sin identificar")
     details = [info["architecture"] or file_type]
@@ -479,54 +549,17 @@ def main():
             font=(font_family, 9)
         ).pack(side="left", padx=(0, 12))
 
-    saved_renderer = existing["renderer"] if existing else "auto"
-    default_prefix = os.environ.get("WINEPREFIX") or os.path.expanduser("~/.local/share/winnux/wineprefix")
-    default_drive = os.path.realpath(os.path.join(default_prefix, "drive_c"))
-    dxvk_drive = os.path.realpath(os.path.expanduser("~/.local/share/winnux/wineprefix-dxvk/drive_c"))
-    installed_in_dxvk = os.path.commonpath((target_path, dxvk_drive)) == dxvk_drive
-    installed_in_wine = os.path.commonpath((target_path, default_drive)) == default_drive
-    launcher = Path(__file__).resolve().with_name("winnux-win-run")
-    try:
-        dxvk_available = subprocess.run(
-            [str(launcher), "--check-dxvk"], stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=2,
-        ).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        dxvk_available = False
-    can_use_dxvk = saved_renderer == "dxvk" or installed_in_dxvk or dxvk_available
-    graphics_api = re.sub(r"[^a-z0-9]", "", info["api"].lower())
-    uses_d3d12 = graphics_api in ("dx12", "d3d12", "directx12", "direct3d12")
-    uses_opengl_or_vulkan = graphics_api in ("opengl", "vulkan")
-    can_compare_renderers = not uses_d3d12 and not uses_opengl_or_vulkan
-    uses_legacy_d3d = re.fullmatch(r"(?:(?:d3d|dx|direct3d|directx)(?:8|9|10(?:1)?|11))+", graphics_api) is not None
-    recommend_game_renderer = (
-        not existing and extension == ".exe" and not installed_in_wine and not installed_in_dxvk
-        and can_compare_renderers and graphics_api != "multiple" and (dxvk_available or uses_legacy_d3d)
-    )
-    if not existing and extension == ".exe" and uses_d3d12:
-        saved_renderer = "wine-d3d12"
-    elif not existing and extension == ".exe" and uses_opengl_or_vulkan and not installed_in_dxvk:
-        saved_renderer = "wine"
-    elif installed_in_dxvk and saved_renderer not in ("wined3d", "wined3d-dxvk", "wine-d3d12"):
-        saved_renderer = "dxvk"
     renderer_var = tk.StringVar(value=saved_renderer if saved_renderer in ("wine", "wined3d", "wined3d-dxvk", "dxvk", "wine-d3d12") else "auto")
     if recommend_game_renderer:
-        vulkan_ready = None
-
         def select_game_default(*_):
-            nonlocal vulkan_ready
             if cat_var.get() == "juego" and renderer_var.get() == "auto":
-                if vulkan_ready is None:
-                    vulkan_ready = dxvk_available and has_dxvk_vulkan_adapter()
-                if vulkan_ready:
-                    renderer_var.set("dxvk")
-                elif uses_legacy_d3d and shutil.which("wine"):
-                    renderer_var.set("wined3d")
+                renderer_var.set(recommended_renderer())
         cat_var.trace_add("write", select_game_default)
-        select_game_default()
-    gpu_var = tk.StringVar(value="dedicated" if existing and existing["gpu"] == "dedicated" else "auto")
+    gpu_var = tk.StringVar(value="dedicated" if preferred_gpu == "dedicated" else "auto")
     vsync_var = tk.StringVar(value="off" if existing and existing["vsync"] == "off" else "auto")
     fps = existing["fps"] if existing and existing["fps"] in FPS_LIMITS else "auto"
+    if existing and existing["fps"] == "120":
+        fps = "110"
     fps_menu = None
     hud_var = tk.StringVar(value="on" if existing and existing["hud"] == "on" else "off")
     if extension in (".exe", ".lnk", ".msi", ".bat", ".cmd"):
@@ -575,6 +608,35 @@ def main():
                 font=(font_family, 9), state="normal" if shutil.which("mangohud") else "disabled",
             ).pack(anchor="w", pady=(8, 0))
 
+        # FSR (FidelityFX Super Resolution) — Solo para DXVK en juegos
+        fsr_var = tk.StringVar(value=saved_fsr if saved_fsr in FSR_MODES else "0")
+        if extension in (".exe", ".lnk") and can_use_dxvk:
+            fsr_row = tk.Frame(frm, bg=card)
+            fsr_row.pack(fill="x", pady=(8, 0))
+            tk.Label(fsr_row, text="FSR (Upscaling)", fg=fg, bg=card, font=(font_family, 9)).pack(side="left", padx=(0, 10))
+            fsr_combo = ttk.Combobox(fsr_row, state="readonly", width=22,
+                values=("Desactivado", "Calidad (1)", "Balanceado (2)", "Rendimiento (3)", "Ultra rendimiento (4)"))
+            fsr_combo.current(FSR_MODES.index(fsr_var.get()))
+            fsr_combo.pack(side="left")
+            def on_fsr_change(event=None):
+                fsr_var.set(str(fsr_combo.current()))
+            fsr_combo.bind("<<ComboboxSelected>>", on_fsr_change)
+
+        # Perfil Térmico — Gestión temperatura/FPS automática
+        thermal_var = tk.StringVar(value=saved_thermal if saved_thermal in ("performance", "balanced", "cool", "silent", "competitive") else "balanced")
+        if extension in (".exe", ".lnk") and default_cat == "juego":
+            thermal_row = tk.Frame(frm, bg=card)
+            thermal_row.pack(fill="x", pady=(8, 0))
+            tk.Label(thermal_row, text="Perfil térmico", fg=fg, bg=card, font=(font_family, 9)).pack(side="left", padx=(0, 10))
+            thermal_combo = ttk.Combobox(thermal_row, state="readonly", width=22,
+                values=("Performance (sin límite FPS)", "Balanced (110 FPS)", "Cool (60 FPS, -20% freq)", "Silent (45 FPS, -40% freq)", "Competitive (Reflex, 144+ FPS, latencia mínima)"))
+            thermal_values = ["performance", "balanced", "cool", "silent", "competitive"]
+            thermal_combo.current(thermal_values.index(thermal_var.get()))
+            thermal_combo.pack(side="left")
+            def on_thermal_change(event=None):
+                thermal_var.set(["performance", "balanced", "cool", "silent", "competitive"][thermal_combo.current()])
+            thermal_combo.bind("<<ComboboxSelected>>", on_thermal_change)
+
     result = {"code": 2}
 
     def save_profile():
@@ -588,6 +650,8 @@ def main():
                 renderer_var.get(), gpu_var.get(), vsync_var.get(),
                 FPS_LIMITS[fps_menu.current()] if fps_menu is not None else fps,
                 hud_var.get(),
+                fsr_var.get(),
+                thermal_var.get(),
             )
         except OSError as error:
             messagebox.showerror("No se pudo guardar el perfil", str(error), parent=root)
@@ -623,7 +687,7 @@ def main():
                 executable = Path(target_path)
                 version = executable.stat()
                 profile = json.dumps([
-                    str(executable.resolve()), version.st_size, version.st_mtime_ns,
+                    "paced-v1", FPS_LIMITS[fps_menu.current()], str(executable.resolve()), version.st_size, version.st_mtime_ns,
                     os.uname().release, dxvk_gpu, wined3d_gpu, gpu_var.get(), vsync_var.get(), winver_var.get(),
                 ])
                 learned, trials = metrics["learn_renderer"](history_db, profile, scores)

@@ -30,6 +30,18 @@ class CompatProfilesTests(unittest.TestCase):
         self.assertEqual(p["verdict"], "platino")
         self.assertIn("d3dx9", p["deps"])
 
+    def test_shared_directory_does_not_assign_another_games_profile(self):
+        profiles = [{"id": name, "patterns": [name]} for name in ("arena", "arena2")]
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("arena", "arena2", "unknown"):
+                with open(os.path.join(directory, name + ".exe"), "wb") as target:
+                    target.write(b"MZ")
+            def match(name):
+                return compat.match_profile(os.path.join(directory, name + ".exe"), profiles=profiles)
+            self.assertEqual(match("arena2")["id"], "arena2")
+            self.assertEqual(match("arena")["id"], "arena")
+            self.assertIsNone(match("unknown"))
+
     def test_anticheat_warning_before_install(self):
         profiles = compat.load_profiles(PROFILES_PATH)
         summary = compat.preinstall_summary("/tmp/Downloads/Valorant.exe", profiles=profiles)

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Programas de Windows
+Comment=Abre un programa, instala uno nuevo o elige con qué abrir tus documentos
+Exec=winnux-programas %F
+TryExec=winnux-programas
+Icon=wine
+Terminal=false
+Categories=Utility;
+OnlyShowIn=XFCE;
+MimeType=text/plain;text/csv;application/pdf;image/png;image/jpeg;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;

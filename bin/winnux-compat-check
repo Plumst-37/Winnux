@@ -76,18 +76,25 @@ def match_profile(target_path: str, exe_info: dict | None = None, profiles: list
     real = os.path.realpath(target_path) if target_path else ""
     base = os.path.splitext(os.path.basename(real))[0].lower()
     folder = os.path.basename(os.path.dirname(real)).lower() if real else ""
-    sibling_names = ""
-    if real and os.path.isdir(os.path.dirname(real)):
+    # El ejecutable pesa más que los nombres de otros juegos en una biblioteca.
+    candidates = [(str(pattern).lower().strip(), profile)
+                  for profile in loaded for pattern in profile.get("patterns", []) if str(pattern).strip()]
+    candidates.sort(key=lambda entry: len(entry[0]), reverse=True)
+    for pattern, profile in candidates:
+        if pattern == base:
+            return profile
+    for location in (base, folder):
+        for pattern, profile in candidates:
+            if pattern in location:
+                return profile
+    # Un instalador genérico sí puede reconocerse por sus archivos adyacentes.
+    if base.startswith(("setup", "install", "launcher", "unins")) or real.lower().endswith(".msi"):
         try:
             sibling_names = " ".join(os.listdir(os.path.dirname(real))).lower()
         except OSError:
             sibling_names = ""
-
-    haystack = f"{base} {folder} {sibling_names}"
-    for profile in loaded:
-        for pat in profile.get("patterns", []):
-            p = str(pat).lower().strip()
-            if p and (p in base or p in haystack):
+        for pattern, profile in candidates:
+            if pattern in sibling_names:
                 return profile
 
     inspected = inspect_binary_requirements(target_path)

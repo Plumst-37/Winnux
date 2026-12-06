@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import threading
+import glob
 
 import gi
 
@@ -19,13 +20,22 @@ STATE_FILE = os.path.join(CONFIG_DIR, "state.conf")
 
 def run_cmd(cmd):
     try:
-        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=3).strip()
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"}, timeout=3).strip()
     except Exception:
         return ""
 
 
 def run_bg(cmd):
     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def bind_launcher(button, *commands):
+    command = next((name for name in commands if shutil.which(name)), None)
+    if command:
+        button.connect("clicked", lambda *_: run_bg([command]))
+    else:
+        button.set_sensitive(False)
+        button.set_tooltip_text("Herramienta sin instalar: " + " / ".join(commands))
 
 
 def inspect_vulkan():
@@ -198,6 +208,7 @@ list.nav-list row {
     color: @text;
     font-size: 12.5px;
     font-weight: 500;
+    transition: background-color 0.08s ease-out;
 }
 list.nav-list row:hover {
     background-color: @surface;
@@ -251,6 +262,7 @@ button.pill-btn {
     padding: 6px 10px;
     font-size: 12.5px;
     font-weight: 600;
+    transition: background-color 0.08s ease-out;
 }
 button.pill-btn:hover {
     background-color: @selected;
@@ -314,8 +326,11 @@ progressbar progress {
 class SettingsApp(Gtk.Window):
     def __init__(self):
         super().__init__(title="Configuración — Winnux")
-        area = self.get_display().get_primary_monitor().get_workarea()
-        self.set_default_size(min(860, area.width - 28), min(620, area.height - 28))
+        display = self.get_display()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        if monitor:
+            area = monitor.get_workarea()
+            self.set_default_size(min(860, area.width - 28), min(620, area.height - 28))
         self.get_style_context().add_class("winnux-settings")
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("preferences-system")
@@ -328,7 +343,9 @@ class SettingsApp(Gtk.Window):
             Gdk.Screen.get_default(), self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        self.sys_info = get_system_info()
+        # Info del sistema en background (no bloquea UI)
+        self.sys_info = {}
+        GLib.idle_add(self._load_system_info)
         root_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.add(root_box)
 
@@ -353,11 +370,13 @@ class SettingsApp(Gtk.Window):
 
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self.stack.set_transition_duration(130)
+        self.stack.set_transition_duration(60)
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.set_kinetic_scrolling(True)
+        scroll.set_propagate_natural_width(True)
+        scroll.set_propagate_natural_height(True)
         scroll.add(self.stack)
 
         root_box.pack_start(sidebar, False, False, 0)
@@ -378,6 +397,8 @@ class SettingsApp(Gtk.Window):
              "sonido audio volumen microfono silencio pipewire", self.build_sound_page),
             ("power", "Energía", "battery-good-symbolic",
              "bateria energia rendimiento ahorro equilibrado suspension", self.build_power_page),
+            ("gaming", "Rendimiento / Gaming", "applications-games-symbolic",
+             "gaming fps gameMode fsr compositor latencia cpu governor vulkan", self.build_gaming_page),
             ("input", "Entrada", "input-keyboard-symbolic",
              "teclado raton mouse touchpad atajos velocidad tocar clic", self.build_input_page),
             ("apps", "Aplicaciones", "application-x-executable-symbolic",
@@ -408,7 +429,6 @@ class SettingsApp(Gtk.Window):
         self.nav_list.connect("row-selected", self.on_nav_selected)
         self.nav_list.select_row(self.rows_meta[0])
 
-        self.connect("destroy", Gtk.main_quit)
         self.show_all()
 
     def apply_palette(self, theme):
@@ -425,6 +445,12 @@ class SettingsApp(Gtk.Window):
         return q in getattr(row, "keywords", "")
 
     def on_search_changed(self, _entry):
+        # Debounce búsqueda para no bloquear UI
+        if hasattr(self, "_search_timer"):
+            GLib.source_remove(self._search_timer)
+        self._search_timer = GLib.timeout_add(50, self._do_search)
+
+    def _do_search(self):
         self.nav_list.invalidate_filter()
         for r in self.rows_meta:
             if self.filter_nav_row(r):
@@ -432,14 +458,25 @@ class SettingsApp(Gtk.Window):
                 return
         self.nav_list.unselect_all()
         self.stack.set_visible_child_name("no-results")
+        return False  # no repetir
 
     def on_nav_selected(self, _lb, row):
         if row is not None:
+            # Construir página solo si no existe (lazy loading)
             if self.stack.get_child_by_name(row.page_id) is None:
                 page = row.build_page()
                 self.stack.add_named(page, row.page_id)
                 page.show_all()
+            # Cambio inmediato sin esperar animación completa
             self.stack.set_visible_child_name(row.page_id)
+
+    def _load_system_info(self):
+        """Carga info del sistema en background (idle callback)."""
+        self.sys_info = get_system_info()
+        # Refrescar página Sistema si ya está construida
+        if self.stack.get_child_by_name("system"):
+            self.stack.get_child_by_name("system").destroy()
+        return False  # no repetir
 
     def make_page(self, title, subtitle):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -523,7 +560,7 @@ class SettingsApp(Gtk.Window):
         c_upd = self.make_card()
         btn_upd = Gtk.Button(label="Buscar actualizaciones")
         btn_upd.get_style_context().add_class("accent-btn")
-        btn_upd.connect("clicked", lambda *_: run_bg(["winnux-update"]))
+        bind_launcher(btn_upd, "winnux-update")
         c_upd.pack_start(
             self.make_row("Actualización de software", "Comprueba actualizaciones del sistema y de Winnux.", btn_upd),
             False, False, 0,
@@ -531,12 +568,103 @@ class SettingsApp(Gtk.Window):
         page.pack_start(c_upd, False, False, 0)
         return page
 
+    def check_system_updates(self):
+        """Verifica actualizaciones del sistema según el gestor de paquetes."""
+        result = {"available": False, "count": 0, "summary": ""}
+        try:
+            if shutil.which("apt"):
+                out = run_cmd(["apt", "list", "--upgradable", "2>/dev/null"])
+                pkgs = [l for l in out.splitlines() if "/" in l and "upgradable" in l]
+                if pkgs:
+                    result["available"] = True
+                    result["count"] = len(pkgs)
+                    result["summary"] = f"{len(pkgs)} paquetes pueden actualizarse. Incluye kernel, drivers, librerías."
+            elif shutil.which("dnf"):
+                out = run_cmd(["dnf", "check-update", "-q"])
+                pkgs = [l for l in out.splitlines() if l and not l.startswith("Last metadata")]
+                if pkgs:
+                    result["available"] = True
+                    result["count"] = len(pkgs)
+                    result["summary"] = f"{len(pkgs)} actualizaciones disponibles (dnf)."
+            elif shutil.which("pacman"):
+                out = run_cmd(["pacman", "-Qu"])
+                pkgs = [l for l in out.splitlines() if l]
+                if pkgs:
+                    result["available"] = True
+                    result["count"] = len(pkgs)
+                    result["summary"] = f"{len(pkgs)} paquetes desactualizados (pacman -Syu)."
+            elif shutil.which("zypper"):
+                out = run_cmd(["zypper", "list-updates", "--no-refresh"])
+                if "No updates found" not in out:
+                    pkgs = [l for l in out.splitlines() if "|" in l and not l.startswith("Loading")]
+                    if pkgs:
+                        result["available"] = True
+                        result["count"] = len(pkgs)
+                        result["summary"] = f"{len(pkgs)} actualizaciones disponibles (zypper)."
+        except Exception:
+            pass
+        return result
+
+    def install_system_updates(self):
+        """Instala actualizaciones del sistema con pkexec."""
+        try:
+            if shutil.which("apt"):
+                run_bg(["pkexec", "bash", "-c", "apt update && apt full-upgrade -y"])
+            elif shutil.which("dnf"):
+                run_bg(["pkexec", "dnf", "upgrade", "-y"])
+            elif shutil.which("pacman"):
+                run_bg(["pkexec", "pacman", "-Syu", "--noconfirm"])
+            elif shutil.which("zypper"):
+                run_bg(["pkexec", "zypper", "update", "-y"])
+        except Exception:
+            pass
+
+    def check_winnux_updates(self):
+        """Verifica si hay nueva versión de Winnux en GitHub."""
+        result = {"available": False, "version": "", "changelog": ""}
+        try:
+            repo = "Plumst-37/Winnux"
+            api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+            out = run_cmd(["curl", "-s", "-H", "Accept: application/vnd.github.v3+json", api_url])
+            if out and "tag_name" in out:
+                import json
+                data = json.loads(out)
+                latest = data.get("tag_name", "").lstrip("v")
+                current = self.get_winnux_version()
+                if latest and latest != current:
+                    result["available"] = True
+                    result["version"] = latest
+                    body = data.get("body", "")
+                    result["changelog"] = body[:200] + ("..." if len(body) > 200 else "")
+        except Exception:
+            pass
+        return result
+
+    def get_winnux_version(self):
+        """Obtiene la versión actual de Winnux instalada."""
+        version_file = os.path.join(CONFIG_DIR, "version")
+        if os.path.isfile(version_file):
+            try:
+                with open(version_file, "r") as f:
+                    return f.read().strip()
+            except Exception:
+                pass
+        return "0.0.0"
+
+    def update_winnux_from_github(self):
+        """Actualiza Winnux desde GitHub (ejecuta install.sh del repo)."""
+        try:
+            run_bg(["pkexec", "bash", "-c", "cd /tmp && rm -rf Winnux && git clone --depth 1 https://github.com/Plumst-37/Winnux.git && cd Winnux && chmod +x install.sh && ./install.sh"])
+        except Exception:
+            pass
+
     def build_network_page(self):
         page = self.make_page("Wi-Fi y Red", "Conexión inalámbrica, IP local y modo avión.")
         c_net = self.make_card()
 
         wifi_state = run_cmd(["nmcli", "radio", "wifi"])
         sw_wifi = Gtk.Switch()
+        sw_wifi.set_sensitive(wifi_state in ("enabled", "disabled"))
         sw_wifi.set_active(wifi_state == "enabled")
         sw_wifi.connect("notify::active", lambda sw, _: run_bg(["nmcli", "radio", "wifi", "on" if sw.get_active() else "off"]))
         c_net.pack_start(self.make_row("Wi-Fi", "Activa o desactiva la conexión inalámbrica.", sw_wifi), False, False, 0)
@@ -549,12 +677,12 @@ class SettingsApp(Gtk.Window):
 
         btn_wifi = Gtk.Button(label="Elegir red Wi-Fi")
         btn_wifi.get_style_context().add_class("pill-btn")
-        btn_wifi.connect("clicked", lambda *_: run_bg(["winnux-wifi"] if shutil.which("winnux-wifi") else ["nm-connection-editor"]))
+        bind_launcher(btn_wifi, "winnux-wifi", "nm-connection-editor")
         c_net.pack_start(self.make_row("Redes disponibles", "Conéctate a una red o cambia la contraseña.", btn_wifi), False, False, 0)
 
         btn_adv = Gtk.Button(label="Ajustes avanzados")
         btn_adv.get_style_context().add_class("pill-btn")
-        btn_adv.connect("clicked", lambda *_: run_bg(["nm-connection-editor"]))
+        bind_launcher(btn_adv, "nm-connection-editor")
         c_net.pack_start(self.make_row("Ethernet, VPN y DNS", "Configuración detallada de NetworkManager.", btn_adv), False, False, 0)
         page.pack_start(c_net, False, False, 0)
         return page
@@ -563,15 +691,17 @@ class SettingsApp(Gtk.Window):
         page = self.make_page("Bluetooth", "Empareja audífonos, mandos y dispositivos cercanos.")
         c_bt = self.make_card()
 
-        bt_on = "Soft blocked: no" in run_cmd(["rfkill", "list", "bluetooth"])
+        bt_status = run_cmd(["rfkill", "list", "bluetooth"])
+        bt_on = "Soft blocked: no" in bt_status
         sw_bt = Gtk.Switch()
-        sw_bt.set_active(bt_on)
+        sw_bt.set_sensitive("Soft blocked:" in bt_status and "Hard blocked: yes" not in bt_status)
+        sw_bt.set_active(bt_on and sw_bt.get_sensitive())
         sw_bt.connect("notify::active", lambda sw, _: run_bg(["rfkill", "unblock" if sw.get_active() else "block", "bluetooth"]))
         c_bt.pack_start(self.make_row("Bluetooth", "Activa o desactiva el adaptador Bluetooth.", sw_bt), False, False, 0)
 
         btn_bt = Gtk.Button(label="Administrar dispositivos")
         btn_bt.get_style_context().add_class("accent-btn")
-        btn_bt.connect("clicked", lambda *_: run_bg(["winnux-bt"] if shutil.which("winnux-bt") else ["blueman-manager"]))
+        bind_launcher(btn_bt, "winnux-bt", "blueman-manager")
         c_bt.pack_start(self.make_row("Dispositivos emparejados", "Conectar, buscar o quitar dispositivos.", btn_bt), False, False, 0)
         page.pack_start(c_bt, False, False, 0)
         return page
@@ -708,12 +838,14 @@ class SettingsApp(Gtk.Window):
             if m:
                 cur_b = int(m.group(1))
         sc_bright = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 10, 100, 5)
+        sc_bright.set_sensitive(bool(b_out and "%" in b_out))
         sc_bright.set_value(cur_b)
         sc_bright.set_size_request(190, -1)
         sc_bright.connect("value-changed", lambda s: run_bg(["brightnessctl", "set", f"{int(s.get_value())}%"]))
         c_disp.pack_start(self.make_row("Brillo de pantalla", "Ajusta la intensidad de la pantalla.", sc_bright), False, False, 0)
 
         sw_night = Gtk.Switch()
+        sw_night.set_sensitive(bool(shutil.which("redshift")))
         sw_night.set_active(run_cmd(["pgrep", "-x", "redshift"]) != "")
 
         def on_night(sw, _pspec):
@@ -728,7 +860,7 @@ class SettingsApp(Gtk.Window):
 
         btn_mon = Gtk.Button(label="Ordenar pantallas…")
         btn_mon.get_style_context().add_class("accent-btn")
-        btn_mon.connect("clicked", lambda *_: run_bg(["winnux-displays"] if shutil.which("winnux-displays") else ["arandr"]))
+        bind_launcher(btn_mon, "winnux-displays", "arandr")
         c_disp.pack_start(self.make_row("Múltiples monitores", "Elige la pantalla principal y coloca las demás a su izquierda o derecha.", btn_mon), False, False, 0)
         page.pack_start(c_disp, False, False, 0)
         return page
@@ -744,6 +876,7 @@ class SettingsApp(Gtk.Window):
             if m:
                 cur_vol = min(120, int(m.group(1)))
         sc_vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 120, 5)
+        sc_vol.set_sensitive(bool(v_out))
         sc_vol.set_value(cur_vol)
         sc_vol.set_size_request(190, -1)
         sc_vol.connect("value-changed", lambda s: run_bg(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{int(s.get_value())}%"]))
@@ -751,6 +884,7 @@ class SettingsApp(Gtk.Window):
 
         is_muted = "yes" in run_cmd(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
         sw_mute = Gtk.Switch()
+        sw_mute.set_sensitive(bool(v_out))
         sw_mute.set_active(is_muted)
         sw_mute.connect("notify::active", lambda sw, _: run_bg(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "1" if sw.get_active() else "0"]))
         c_aud.pack_start(self.make_row("Silenciar salida", "Silencia todo el audio del sistema.", sw_mute), False, False, 0)
@@ -807,7 +941,7 @@ class SettingsApp(Gtk.Window):
 
         btn_mix = Gtk.Button(label="Mezclador avanzado")
         btn_mix.get_style_context().add_class("pill-btn")
-        btn_mix.connect("clicked", lambda *_: run_bg(["pavucontrol"]))
+        bind_launcher(btn_mix, "pavucontrol")
         c_aud.pack_start(self.make_row("Dispositivos y micrófono", "Control detallado por aplicación y entrada.", btn_mix), False, False, 0)
         page.pack_start(c_aud, False, False, 0)
         return page
@@ -822,10 +956,13 @@ class SettingsApp(Gtk.Window):
         c_bat.pack_start(self.make_row("Estado de batería", "", lbl_bat), False, False, 0)
 
         pwr_combo = Gtk.ComboBoxText()
+        profiles = run_cmd(["powerprofilesctl", "list"])
+        available = set(re.findall(r"^\s*\*?\s*([a-z-]+):\s*$", profiles, re.MULTILINE))
         for pid, label in (("power-saver", "Ahorro de batería"), ("balanced", "Equilibrado"), ("performance", "Máximo rendimiento")):
-            pwr_combo.append(pid, label)
-        cur_pwr = run_cmd(["powerprofilesctl", "get"]) or "balanced"
-        pwr_combo.set_active_id(cur_pwr if cur_pwr in ("power-saver", "balanced", "performance") else "balanced")
+            if pid in available:
+                pwr_combo.append(pid, label)
+        pwr_combo.set_active_id(run_cmd(["powerprofilesctl", "get"]))
+        pwr_combo.set_sensitive(bool(available))
 
         def on_pwr_changed(cb):
             val = cb.get_active_id()
@@ -839,31 +976,200 @@ class SettingsApp(Gtk.Window):
 
         btn_pm = Gtk.Button(label="Opciones avanzadas")
         btn_pm.get_style_context().add_class("pill-btn")
-        btn_pm.connect("clicked", lambda *_: run_bg(["xfce4-power-manager-settings"]))
+        bind_launcher(btn_pm, "xfce4-power-manager-settings")
         c_bat.pack_start(self.make_row("Apagado de pantalla y tapa", "Configura suspensión e inactividad.", btn_pm), False, False, 0)
         page.pack_start(c_bat, False, False, 0)
+        return page
+
+    def build_gaming_page(self):
+        page = self.make_page("Rendimiento y Gaming", "GameMode, FSR, compositor, CPU governor y latencia.")
+        state = read_state()
+
+        # GameMode
+        c_game = self.make_card()
+        has_gamemode = shutil.which("gamemoderun") is not None
+        sw_gm = Gtk.Switch()
+        sw_gm.set_active(state.get("GAMEMODE", "auto") == "on")
+        sw_gm.set_sensitive(has_gamemode)
+
+        def on_gamemode_toggle(sw, _pspec):
+            target = "on" if sw.get_active() else "auto"
+            write_state_key("GAMEMODE", target)
+
+        sw_gm.connect("notify::active", on_gamemode_toggle)
+        c_game.pack_start(
+            self.make_row("Feral GameMode", "Optimiza CPU/GPU/I/O automáticamente al detectar juegos." + ("" if has_gamemode else " (No instalado)"), sw_gm),
+            False, False, 0,
+        )
+
+        # FSR Global
+        fsr_var = state.get("FSR_GLOBAL", "0")
+        fsr_combo = Gtk.ComboBoxText()
+        fsr_combo.append("0", "Desactivado")
+        fsr_combo.append("1", "Calidad (1)")
+        fsr_combo.append("2", "Balanceado (2)")
+        fsr_combo.append("3", "Rendimiento (3)")
+        fsr_combo.append("4", "Ultra rendimiento (4)")
+        fsr_combo.set_active_id(fsr_var)
+
+        def on_fsr_global(cb):
+            write_state_key("FSR_GLOBAL", cb.get_active_id())
+
+        fsr_combo.connect("changed", on_fsr_global)
+        c_game.pack_start(self.make_row("FSR Global (DXVK)", "Upscaling espacial para ganar FPS en todos los juegos DXVK.", fsr_combo), False, False, 0)
+
+        # Compositor en juegos
+        sw_comp = Gtk.Switch()
+        sw_comp.set_active(state.get("DISABLE_COMPOSITOR_GAME", "on") == "on")
+
+        def on_comp_toggle(sw, _pspec):
+            write_state_key("DISABLE_COMPOSITOR_GAME", "on" if sw.get_active() else "off")
+
+        sw_comp.connect("notify::active", on_comp_toggle)
+        c_game.pack_start(
+            self.make_row("Desactivar Picom en juegos", "Detiene el compositor al lanzar juegos para 0 overhead de latencia.", sw_comp),
+            False, False, 0,
+        )
+
+        # CPU Governor
+        gov_combo = Gtk.ComboBoxText()
+        gov_combo.append("performance", "Performance (Máx. FPS, más calor)")
+        gov_combo.append("schedutil", "Schedutil (Equilibrado, kernel 5.18+)")
+        gov_combo.append("powersave", "Powersave (Ahorro batería)")
+        gov_combo.set_active_id(state.get("CPU_GOVERNOR", "performance"))
+
+        def on_gov_change(cb):
+            val = cb.get_active_id()
+            write_state_key("CPU_GOVERNOR", val)
+            # Aplicar inmediatamente
+            for cpu in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"):
+                try:
+                    open(cpu, "w").write(val)
+                except Exception:
+                    pass
+
+        gov_combo.connect("changed", on_gov_change)
+        c_game.pack_start(self.make_row("CPU Governor (Juegos)", "Forzar governor al iniciar juegos (requiere cpupower o sysfs).", gov_combo), False, False, 0)
+
+        # VSync global para DXVK
+        sw_vsync = Gtk.Switch()
+        sw_vsync.set_active(state.get("DXVK_VSYNC", "off") == "off")
+
+        def on_vsync_toggle(sw, _pspec):
+            write_state_key("DXVK_VSYNC", "off" if sw.get_active() else "on")
+
+        sw_vsync.connect("notify::active", on_vsync_toggle)
+        c_game.pack_start(
+            self.make_row("VSync DXVK desactivado", "Desactiva VSync en DXVK para menor latencia (puede causar tearing).", sw_vsync),
+            False, False, 0,
+        )
+
+        # MangoHud
+        sw_hud = Gtk.Switch()
+        sw_hud.set_active(state.get("MANGOHUD_DEFAULT", "off") == "on")
+        sw_hud.set_sensitive(shutil.which("mangohud") is not None)
+
+        def on_hud_toggle(sw, _pspec):
+            write_state_key("MANGOHUD_DEFAULT", "on" if sw.get_active() else "off")
+
+        sw_hud.connect("notify::active", on_hud_toggle)
+        c_game.pack_start(
+            self.make_row("MangoHud por defecto", "Muestra FPS/frametime en todos los juegos (Win + Shift + F para alternar).", sw_hud),
+            False, False, 0,
+        )
+
+        # CAS Sharpening Strength
+        cas_var = state.get("CAS_STRENGTH", "0.4")
+        cas_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        cas_label = Gtk.Label(label="CAS Sharpening (0.0-1.0):", xalign=0)
+        cas_label.get_style_context().add_class("row-title")
+        cas_entry = Gtk.Entry()
+        cas_entry.set_text(cas_var)
+        cas_entry.set_width_chars(6)
+        cas_entry.connect("changed", lambda e: write_state_key("CAS_STRENGTH", e.get_text()))
+        cas_row.pack_start(cas_label, True, True, 0)
+        cas_row.pack_start(cas_entry, False, False, 0)
+        c_game.pack_start(cas_row, False, False, 0)
+
+        # Thermal Profile Global Default
+        thermal_var = state.get("THERMAL_PROFILE", "balanced")
+        thermal_combo = Gtk.ComboBoxText()
+        thermal_combo.append("performance", "Performance (sin límite FPS)")
+        thermal_combo.append("balanced", "Balanced (110 FPS cap)")
+        thermal_combo.append("cool", "Cool (60 FPS, -20% freq CPU)")
+        thermal_combo.append("silent", "Silent (45 FPS, -40% freq CPU)")
+        thermal_combo.append("competitive", "Competitive (Reflex, 144+ FPS, latencia mínima)")
+        thermal_combo.set_active_id(thermal_var)
+
+        def on_thermal_global(cb):
+            write_state_key("THERMAL_PROFILE", cb.get_active_id())
+
+        thermal_combo.connect("changed", on_thermal_global)
+        c_game.pack_start(self.make_row("Perfil térmico global (Juegos)", "Gestión automática de FPS y frecuencia CPU por perfil térmico.", thermal_combo), False, False, 0)
+
+        # Render optimizations toggle
+        sw_render = Gtk.Switch()
+        sw_render.set_active(state.get("RENDER_OPTS", "on") == "on")
+
+        def on_render_toggle(sw, _pspec):
+            write_state_key("RENDER_OPTS", "on" if sw.get_active() else "off")
+
+        sw_render.connect("notify::active", on_render_toggle)
+        c_game.pack_start(
+            self.make_row("Optimizaciones Vulkan/DXVK/VKD3D", "Async compute, multi-queue, pipeline cache agresivo, latencia mínima.", sw_render),
+            False, False, 0,
+        )
+
+        page.pack_start(c_game, False, False, 0)
+
+        # Kernel tuning
+        page.pack_start(self.make_section("Ajustes de Kernel (sysctl)"), False, False, 0)
+        c_kernel = self.make_card()
+
+        sysctl_path = "/etc/sysctl.d/99-winnux-gaming.conf"
+        local_sysctl = os.path.join(CONFIG_DIR, "sysctl", "99-winnux-gaming.conf")
+        has_sysctl = os.path.isfile(sysctl_path) or os.path.isfile(local_sysctl)
+
+        btn_sysctl = Gtk.Button(label="Aplicar optimizaciones de kernel" if not has_sysctl else "Reaplicar optimizaciones de kernel")
+        btn_sysctl.get_style_context().add_class("accent-btn")
+
+        def apply_sysctl(_btn):
+            src = local_sysctl if os.path.isfile(local_sysctl) else os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "config", "sysctl", "99-winnux-gaming.conf")
+            run_bg(["pkexec", "cp", src, "/etc/sysctl.d/99-winnux-gaming.conf"])
+            run_bg(["pkexec", "sysctl", "--system"])
+            btn_sysctl.set_label("Optimizaciones aplicadas ✓")
+
+        btn_sysctl.connect("clicked", apply_sysctl)
+        c_kernel.pack_start(self.make_row("Tuning gaming (latencia, red, memoria)", "Aplica sysctl.d para scheduling, swappiness, BBR, buffers de red.", btn_sysctl), False, False, 0)
+
+        page.pack_start(c_kernel, False, False, 0)
         return page
 
     def build_input_page(self):
         page = self.make_page("Teclado, Ratón y Touchpad", "Gestos de touchpad y atajos estilo Windows / macOS.")
         c_inp = self.make_card()
 
-        def apply_touchpad_prop(prop, enabled):
-            ids = run_cmd(["xinput", "list", "--id-only"]).splitlines()
-            val = "1" if enabled else "0"
-            for dev_id in ids:
-                if prop in run_cmd(["xinput", "list-props", dev_id]):
-                    run_bg(["xinput", "set-prop", dev_id, prop, val])
+        devices = [(device, run_cmd(["xinput", "list-props", device]))
+                   for device in run_cmd(["xinput", "list", "--id-only"]).splitlines()]
+        for prop, title, description in (
+            ("libinput Tapping Enabled", "Tocar para hacer clic", "Toca suavemente el touchpad para hacer clic."),
+            ("libinput Natural Scrolling Enabled", "Desplazamiento natural", "Invierte el sentido del desplazamiento."),
+        ):
+            targets = {}
+            for device, properties in devices:
+                match = re.search(r"^\s*" + re.escape(prop) + r" \(\d+\):\s*([01])", properties, re.MULTILINE)
+                if match:
+                    targets[device] = match[1] == "1"
+            switch = Gtk.Switch()
+            switch.set_sensitive(bool(targets))
+            switch.set_active(bool(targets) and all(targets.values()))
 
-        sw_tap = Gtk.Switch()
-        sw_tap.set_active(True)
-        sw_tap.connect("notify::active", lambda sw, _: apply_touchpad_prop("libinput Tapping Enabled", sw.get_active()))
-        c_inp.pack_start(self.make_row("Tocar para hacer clic", "Toca suavemente el touchpad para hacer clic.", sw_tap), False, False, 0)
+            def toggle(sw, _, devices=tuple(targets), setting=prop):
+                for device in devices:
+                    run_bg(["xinput", "set-prop", device, setting, "1" if sw.get_active() else "0"])
 
-        sw_nat = Gtk.Switch()
-        sw_nat.set_active(True)
-        sw_nat.connect("notify::active", lambda sw, _: apply_touchpad_prop("libinput Natural Scrolling Enabled", sw.get_active()))
-        c_inp.pack_start(self.make_row("Desplazamiento natural", "Desplazamiento invertido con dos dedos.", sw_nat), False, False, 0)
+            switch.connect("notify::active", toggle)
+            c_inp.pack_start(self.make_row(title, description, switch), False, False, 0)
         page.pack_start(c_inp, False, False, 0)
 
         page.pack_start(self.make_section("Atajos de teclado"), False, False, 0)
@@ -895,12 +1201,12 @@ class SettingsApp(Gtk.Window):
 
         btn_tm = Gtk.Button(label="Abrir Monitor")
         btn_tm.get_style_context().add_class("pill-btn")
-        btn_tm.connect("clicked", lambda *_: run_bg(["xfce4-taskmanager"]))
+        bind_launcher(btn_tm, "xfce4-taskmanager", "gnome-system-monitor", "lxtask")
         c_apps.pack_start(self.make_row("Administrador de tareas", "Revisa consumo de CPU, RAM y procesos activos.", btn_tm), False, False, 0)
 
         btn_cb = Gtk.Button(label="Abrir Historial")
         btn_cb.get_style_context().add_class("pill-btn")
-        btn_cb.connect("clicked", lambda *_: run_bg(["winnux-clipboard"]))
+        bind_launcher(btn_cb, "winnux-clipboard")
         c_apps.pack_start(self.make_row("Portapapeles (Win + V)", "Consulta textos copiados recientemente.", btn_cb), False, False, 0)
         page.pack_start(c_apps, False, False, 0)
         return page
@@ -1034,8 +1340,16 @@ class SettingsApp(Gtk.Window):
 def main():
     if not os.environ.get("DISPLAY"):
         return
-    SettingsApp()
-    Gtk.main()
+    def activate(application):
+        window = application.get_active_window()
+        if window is None:
+            window = SettingsApp()
+            application.add_window(window)
+        window.present()
+
+    app = Gtk.Application(application_id="org.winnux.Settings")
+    app.connect("activate", activate)
+    app.run([])
 
 
 if __name__ == "__main__":

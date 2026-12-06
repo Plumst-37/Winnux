@@ -84,6 +84,15 @@ def compare_with_windows(winnux, windows):
     )
 
 
+def renderer_ratio(scores):
+    """Dentro del 5 % de FPS, prioriza el motor con menos fotogramas lentos."""
+    dx_fps, dx_p99 = scores["dxvk"]
+    gl_fps, gl_p99 = scores["wined3d"]
+    if min(dx_fps, gl_fps) >= 0.95 * max(dx_fps, gl_fps) and dx_p99 != gl_p99:
+        return gl_p99 / dx_p99
+    return dx_fps / gl_fps
+
+
 def compare_renderers(dxvk_path, wined3d_path):
     if dxvk_path.samefile(wined3d_path):
         raise ValueError("Selecciona una captura distinta para cada motor.")
@@ -94,12 +103,12 @@ def compare_renderers(dxvk_path, wined3d_path):
             raise ValueError(f"{path.name} debe contener una sola cadena de presentación válida.")
         samples = sorted(next(iter(streams.values())))
         scores[renderer] = (1000 / statistics.mean(samples), samples[math.ceil(len(samples) * .99) - 1])
-    winner = max(scores, key=lambda renderer: (scores[renderer][0], -scores[renderer][1]))
+    winner = "dxvk" if renderer_ratio(scores) >= 1 else "wined3d"
     return winner, scores
 
 
 def learn_renderer(database, profile, scores):
-    """Use the median paired FPS ratio from the last five guided comparisons."""
+    """Use the median paired performance ratio from the last five guided comparisons."""
     database.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(database, timeout=1)
     try:
@@ -110,7 +119,7 @@ def learn_renderer(database, profile, scores):
             connection.execute("CREATE INDEX IF NOT EXISTS comparisons_profile ON comparisons (profile, id)")
             connection.execute(
                 "INSERT INTO comparisons (profile, ratio) VALUES (?, ?)",
-                (profile, scores["dxvk"][0] / scores["wined3d"][0]),
+                (profile, renderer_ratio(scores)),
             )
             connection.execute(
                 "DELETE FROM comparisons WHERE profile = ? AND id NOT IN "

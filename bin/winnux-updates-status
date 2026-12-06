@@ -22,29 +22,22 @@ fi
 SYS_COUNT="${SYS_COUNT//[^0-9]/}"
 [ -z "$SYS_COUNT" ] && SYS_COUNT=0
 
-# 2. Comprobar actualizaciones de Winnux en GitHub (timeout corto para no bloquear)
-LOCAL_SHA_FILE="${STATE_DIR}/winnux_commit"
-SRC_REPO=""
-for d in "${HOME}/.local/share/winnux-src" "${HOME}/Winnux" "${HOME}/Documentos/Win/Modificar para pc/Subir Github"; do
-    if [ -d "$d/.git" ]; then
-        SRC_REPO="$d"
-        break
-    fi
-done
-
-LOCAL_SHA=""
-if [ -n "$SRC_REPO" ]; then
-    LOCAL_SHA=$(git -C "$SRC_REPO" rev-parse HEAD 2>/dev/null || true)
-elif [ -f "$LOCAL_SHA_FILE" ]; then
-    LOCAL_SHA=$(cat "$LOCAL_SHA_FILE" 2>/dev/null || true)
+# 2. Comprobar actualizaciones de Winnux en GitHub (release tags, timeout corto)
+VERSION_FILE="${STATE_DIR}/version"
+LOCAL_VERSION=""
+if [ -f "$VERSION_FILE" ]; then
+    LOCAL_VERSION=$(cat "$VERSION_FILE" 2>/dev/null || true)
 fi
 
 if command -v curl >/dev/null 2>&1; then
-    REMOTE_SHA=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Winnux/commits/main" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('sha',''))" 2>/dev/null || true)
-    if [ -n "$REMOTE_SHA" ] && [ -n "$LOCAL_SHA" ] && [ "$REMOTE_SHA" != "$LOCAL_SHA" ]; then
-        LUMA_UPDATE=1
-    elif [ -n "$REMOTE_SHA" ] && [ -z "$LOCAL_SHA" ]; then
-        echo "$REMOTE_SHA" > "$LOCAL_SHA_FILE" 2>/dev/null || true
+    REMOTE_INFO=$(curl -fsSL --max-time 3 "https://api.github.com/repos/Plumst-37/Winnux/releases/latest" 2>/dev/null || true)
+    if [ -n "$REMOTE_INFO" ] && echo "$REMOTE_INFO" | grep -q "tag_name"; then
+        REMOTE_VERSION=$(echo "$REMOTE_INFO" | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name','').lstrip('v'))" 2>/dev/null || true)
+        if [ -n "$REMOTE_VERSION" ] && [ -n "$LOCAL_VERSION" ] && [ "$REMOTE_VERSION" != "$LOCAL_VERSION" ]; then
+            LUMA_UPDATE=1
+        elif [ -n "$REMOTE_VERSION" ] && [ -z "$LOCAL_VERSION" ]; then
+            echo "$REMOTE_VERSION" > "$VERSION_FILE" 2>/dev/null || true
+        fi
     fi
 fi
 

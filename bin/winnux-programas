@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Biblioteca de programas Windows y selector para abrir documentos con Wine."""
+import os
+import sys
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+
+def programs(documents):
+    db = Path.home() / ".local/share/winnux/winapps.db"
+    entries = {}
+    if db.is_file():
+        for line in db.read_text(errors="replace").splitlines():
+            fields = line.split("|")
+            if len(fields) < 2 or (documents and len(fields) > 5 and fields[5] == "juego"):
+                continue
+            path = Path(fields[1])
+            if path.suffix.lower() == ".exe" and path.is_file():
+                entries[path] = fields[0] or path.stem
+    if not documents:
+        data = Path.home() / ".local/share/winnux"
+        prefixes = {Path(os.environ.get("WINEPREFIX") or data / "wineprefix"), data / "wineprefix-dxvk"}
+        for prefix in prefixes:
+            drive = prefix / "drive_c"
+            menus = [drive / "ProgramData/Microsoft/Windows/Start Menu/Programs"]
+            menus.extend(drive.glob("users/*/AppData/Roaming/Microsoft/Windows/Start Menu/Programs"))
+            for menu in menus:
+                for shortcut in menu.rglob("*.[lL][nN][kK]"):
+                    if shortcut.is_file():
+                        entries.setdefault(shortcut, shortcut.stem)
+    return sorted(entries.items(), key=lambda item: (item[1].casefold(), str(item[0])))
+
+
+def main():
+    documents = [str(Path(name).absolute()) for name in sys.argv[1:]]
+    window = tk.Tk()
+    window.title("Programas de Windows")
+    frame = ttk.Frame(window, padding=16)
+    frame.pack(fill="both", expand=True)
+    title = "Elige un programa para abrir los archivos" if documents else "Tus programas de Windows"
+    ttk.Label(frame, text=title).pack(anchor="w")
+    listing = ttk.Treeview(frame, columns=("path",), height=9, selectmode="browse")
+    listing.heading("#0", text="Programa")
+    listing.heading("path", text="Ubicación")
+    listing.pack(fill="both", expand=True, pady=10)
+    for path, name in programs(documents):
+        listing.insert("", "end", text=name, values=(str(path),))
+    actions = ttk.Frame(frame)
+    actions.pack(fill="x")
+
+    def launch(path):
+        launcher = Path(__file__).resolve().with_name("winnux-win-run")
+        options = ["--documents"] if documents else []
+        try:
+            os.execv(launcher, [str(launcher), *options, "--", str(path), *documents])
+        except OSError as error:
+            messagebox.showerror("Programas de Windows", str(error), parent=window)
+
+    def selected(*_):
+        if listing.selection():
+            launch(listing.set(listing.selection()[0], "path"))
+
+    def browse():
+        formats = "*.exe *.EXE" if documents else "*.exe *.EXE *.msi *.MSI"
+        path = filedialog.askopenfilename(parent=window, filetypes=[("Programas de Windows", formats)])
+        if path:
+            launch(path)
+
+    ttk.Button(actions, text="Elegir programa…" if documents else "Abrir programa o instalador…",
+               command=browse).pack(side="left")
+    button = ttk.Button(actions, text="Abrir", command=selected, state="disabled")
+    button.pack(side="right")
+    listing.bind("<<TreeviewSelect>>", lambda _: button.configure(state="normal" if listing.selection() else "disabled"))
+    listing.bind("<Double-1>", selected)
+    listing.bind("<Return>", selected)
+    window.mainloop()
+
+
+if __name__ == "__main__":
+    main()

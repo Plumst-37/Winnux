@@ -1,0 +1,38 @@
+# Winnux — Udev rules para gaming (GPU, input, render nodes)
+# Copiar a /etc/udev/rules.d/99-winnux-gaming.rules y recargar: sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# ──────────────────────────────────────────────────────────────────────────────
+# RENDER NODES — Acceso a /dev/dri/renderD* para Vulkan/DXVK/GameMode sin sudo
+# ──────────────────────────────────────────────────────────────────────────────
+KERNEL=="renderD*", GROUP="render", MODE="0666"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# KVM — Para máquinas virtuales (QEMU/KVM) si se usa
+# ──────────────────────────────────────────────────────────────────────────────
+KERNEL=="kvm", GROUP="kvm", MODE="0660"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# INPUT — Permisos para mandos/gamepads (Steam, DS4, Xbox, genéricos)
+# ──────────────────────────────────────────────────────────────────────────────
+SUBSYSTEM=="input", KERNEL=="event*", GROUP="input", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# HIDRAW — Para mandos Bluetooth/USB que usan hidraw
+# ──────────────────────────────────────────────────────────────────────────────
+SUBSYSTEM=="hidraw", GROUP="input", MODE="0660"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# USB — Dispositivos gaming comunes (Logitech, Razer, etc.)
+# ──────────────────────────────────────────────────────────────────────────────
+SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", GROUP="input", MODE="0660"  # Logitech
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1532", GROUP="input", MODE="0660"  # Razer
+SUBSYSTEM=="usb", ATTRS{idVendor}=="054c", GROUP="input", MODE="0660"  # Sony (DS4/DS5)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", GROUP="input", MODE="0660"  # Microsoft (Xbox)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0e6f", GROUP="input", MODE="0660"  # Logic3 / genéricos
+SUBSYSTEM=="usb", ATTRS{idVendor}=="28de", GROUP="input", MODE="0660"  # Valve (Steam Deck/Controller)
+
+# ──────────────────────────────────────────────────────────────────────────────
+# THROTTLING — Desactivar CPU throttling para procesos de juegos (opcional)
+# ──────────────────────────────────────────────────────────────────────────────
+# SUBSYSTEM=="cpu", KERNEL=="cpu[0-9]*", ATTR{power/energy_perf_bias}=="performance"

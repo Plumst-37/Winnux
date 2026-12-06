@@ -27,6 +27,37 @@ def search_key(text):
     )
 
 
+# Estos paneles siguen disponibles por nombre y en Herramientas de configuración.
+ADVANCED_SETTINGS = {
+    "arandr.desktop", "xfce-display-settings.desktop", "xfce-settings-manager.desktop",
+    "xfce-ui-settings.desktop", "xfce-backdrop-settings.desktop", "panel-preferences.desktop",
+    "nm-connection-editor.desktop", "org.pulseaudio.pavucontrol.desktop",
+    "xfce4-power-manager-settings.desktop", "winnux-displays.desktop", "winnux-control.desktop",
+    "obconf.desktop",
+}
+
+
+def menu_apps():
+    seen = set()
+    apps = sorted(Gio.AppInfo.get_all(), key=lambda app: search_key(app.get_display_name()))
+    for app in apps:
+        if not app.should_show():
+            continue
+        desktop = isinstance(app, Gio.DesktopAppInfo)
+        dbus = desktop and app.get_boolean("DBusActivatable")
+        if not dbus and not shutil.which(app.get_executable() or ""):
+            continue
+        # Diferentes argumentos, acciones D-Bus y directorios de trabajo son distintos.
+        key = app.get_id()
+        if desktop and not dbus:
+            key = (app.get_display_name(), app.get_commandline(), app.get_string("Path"),
+                   app.get_boolean("Terminal"))
+        if key in seen:
+            continue
+        seen.add(key)
+        yield app
+
+
 class StartMenu(Gtk.ApplicationWindow):
     def __init__(self, application, daemon_mode=False):
         super().__init__(application=application, title="Inicio de Winnux")
@@ -86,7 +117,7 @@ class StartMenu(Gtk.ApplicationWindow):
                                 ("Development", "Desarrollo"), ("Graphics", "Gráficos"),
                                 ("Network", "Internet"), ("Game", "Juegos"),
                                 ("AudioVideo", "Multimedia"), ("Office", "Oficina"),
-                                ("Settings", "Configuración")):
+                                ("Settings", "Configuración"), ("advanced", "Herramientas de configuración")):
             categories.append(category or "all", label)
         categories.set_active_id("all")
         categories.connect("changed", self.on_category)
@@ -108,21 +139,9 @@ class StartMenu(Gtk.ApplicationWindow):
         layout.pack_start(scroller, True, True, 0)
 
         self.rows = []
-        for app in sorted(Gio.AppInfo.get_all(), key=lambda app: search_key(app.get_display_name())):
-            if not app.should_show():
-                continue
-            row = Gtk.ListBoxRow()
-            row.app = app
-            row.categories = set((app.get_categories() or "").split(";")) if isinstance(app, Gio.DesktopAppInfo) else set()
-            row.keywords = search_key(" ".join((app.get_display_name(), app.get_description() or "")))
-            content = Gtk.Box(spacing=10)
-            icon = Gtk.Image.new_from_gicon(app.get_icon() or Gio.ThemedIcon.new("application-x-executable"), Gtk.IconSize.DND)
-            name = Gtk.Label(label=app.get_display_name(), xalign=0, ellipsize=Pango.EllipsizeMode.END)
-            content.pack_start(icon, False, False, 0)
-            content.pack_start(name, True, True, 0)
-            row.add(content)
-            self.results.add(row)
-            self.rows.append(row)
+        self.reload_apps()
+        self.app_monitor = Gio.AppInfoMonitor.get()
+        self.app_monitor.connect("changed", lambda *_: self.reload_apps())
 
         self.error = Gtk.Label(xalign=0, wrap=True, no_show_all=True)
         self.error.get_style_context().add_class("error-message")
@@ -137,10 +156,34 @@ class StartMenu(Gtk.ApplicationWindow):
             button.connect("clicked", self.run_action, command)
             actions.pack_start(button, True, True, 0)
         layout.pack_start(actions, False, False, 0)
-        self.show_all()
+        self.get_child().show_all()
         self.search.grab_focus()
 
+    def reload_apps(self):
+        for row in self.rows:
+            row.destroy()
+        self.rows.clear()
+        for app in menu_apps():
+            row = Gtk.ListBoxRow()
+            row.app = app
+            row.categories = set((app.get_categories() or "").split(";")) if isinstance(app, Gio.DesktopAppInfo) else set()
+            row.keywords = search_key(" ".join((app.get_display_name(), app.get_description() or "")))
+            content = Gtk.Box(spacing=10)
+            icon = Gtk.Image.new_from_gicon(app.get_icon() or Gio.ThemedIcon.new("application-x-executable"), Gtk.IconSize.DND)
+            name = Gtk.Label(label=app.get_display_name(), xalign=0, ellipsize=Pango.EllipsizeMode.END)
+            content.pack_start(icon, False, False, 0)
+            content.pack_start(name, True, True, 0)
+            row.add(content)
+            self.results.add(row)
+            self.rows.append(row)
+            row.show_all()
+
     def matches(self, row):
+        advanced = row.app.get_id() in ADVANCED_SETTINGS
+        if self.category == "advanced":
+            return advanced and all(word in row.keywords for word in self.query.split())
+        if advanced and not self.query:
+            return False
         return (self.category == "all" or self.category in row.categories) and all(
             word in row.keywords for word in self.query.split()
         )
@@ -171,7 +214,8 @@ class StartMenu(Gtk.ApplicationWindow):
         display = self.get_display()
         pointer = display.get_default_seat().get_pointer()
         _, x, y = pointer.get_position()
-        area = display.get_monitor_at_point(x, y).get_workarea()
+        monitor = display.get_primary_monitor() or display.get_monitor_at_point(x, y)
+        area = monitor.get_workarea()
         width = min(460, area.width - 24)
         height = min(468, area.height - 24)
         self.set_default_size(width, height)
@@ -234,10 +278,14 @@ def on_startup(application):
     if _daemon_mode:
         application.hold()
         _menu_window = StartMenu(application, daemon_mode=True)
+        application.skip_initial_activation = True
 
 
 def activate(application):
     global _menu_window
+    if getattr(application, "skip_initial_activation", False):
+        application.skip_initial_activation = False
+        return
     if _menu_window is None:
         _menu_window = StartMenu(application, daemon_mode=_daemon_mode)
     if _menu_window.get_visible():

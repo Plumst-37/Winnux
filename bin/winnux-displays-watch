@@ -1,42 +1,62 @@
 #!/usr/bin/env bash
-# Detecta automáticamente cuando se conecta, desconecta o cambia cualquier pantalla (HDMI/DP/VGA)
-exec 9>/tmp/winnux-displays-watch.lock
+# Los cambios de geometría sólo mueven el dock y la barra. Los perfiles
+# se restauran al cambiar los conectores o al quedar sin salidas activas.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/winnux-displays-watch.lock"
 flock -n 9 || exit 0
 
-get_sig() {
-    xrandr --query 2>/dev/null | awk '
-        / connected/{
-            out=$1
-            dim=""
-            if (match($0, /[0-9]+mm x [0-9]+mm/)) dim=substr($0, RSTART, RLENGTH)
-            pref=""
-            next
+snapshot() {
+    xrandr --current 2>/dev/null | awk '$2 == "connected" {
+        geometry="off"
+        for (i=3; i<=NF; i++) {
+            if ($i ~ /^[0-9]+x[0-9]+[+-][0-9]+[+-][0-9]+$/) geometry=$i
         }
-        out != "" && /\+/{
-            if (pref == "") pref=$1 ":" $2
-        }
-        out != "" && (/ disconnected/ || /^$/){
-            print out "(" dim "|" pref ")"
-            out=""
-        }
-        END{
-            if (out != "") print out "(" dim "|" pref ")"
-        }
-    ' | tr '\n' ','
+        print $1, geometry, ($3 == "primary")
+    }' | sort
 }
 
-prev="$(get_sig)"
-while true; do
-    sleep 1.5
-    curr="$(get_sig)"
-    if [ -n "$curr" ] && [ "$curr" != "$prev" ]; then
-        prev="$curr"
-        winnux-displays --auto
-        count=$(xrandr --query 2>/dev/null | grep -c " connected" || echo 1)
-        if [ "$count" -le 1 ]; then
-            notify-send "Winnux Pantallas" "Pantalla única ajustada automáticamente" 2>/dev/null || true
-        else
-            notify-send "Winnux Pantallas" "Pantalla detectada y ajustada (${count} conectadas)" 2>/dev/null || true
-        fi
+refresh_layout() {
+    local current launcher
+    current=$(snapshot)
+    [ -n "$current" ] || return
+    if [ "$current" = "$previous" ] && grep -qv ' off ' <<< "$current"; then
+        return
     fi
+    sleep 0.7
+    [ "$(snapshot)" = "$current" ] || return
+    if [ "$(cut -d' ' -f1 <<< "$current")" != "$(cut -d' ' -f1 <<< "$previous")" ] ||
+            ! grep -qv ' off ' <<< "$current"; then
+        winnux-displays --restore 9>&- || return
+        previous=$(snapshot)
+    else
+        launcher="$HOME/.config/winnux/polybar/launch.sh"
+        if [ -x "$launcher" ]; then
+            "$launcher" --screen-change 9>&- || return
+        fi
+        previous=$current
+    fi
+}
+
+previous=$(snapshot)
+if command -v xev >/dev/null && command -v stdbuf >/dev/null; then
+    exec 8< <(exec stdbuf -oL xev -root -event randr -1 9>&- 2>/dev/null)
+    listener=$!
+    trap 'kill "$listener" 2>/dev/null || true' EXIT
+    trap 'exit 0' TERM INT
+    while :; do
+        if IFS= read -r -t 60 line <&8; then
+            [[ $line == *RRScreenChangeNotify* || $line == *RRNotify* ]] || continue
+            # Un ajuste puede emitir eventos para varios conectores a la vez.
+            while IFS= read -r -t 0.05 line <&8; do :; done
+        elif (( $? <= 128 )); then
+            break
+        fi
+        # Comprobación de respaldo si el controlador omite un evento.
+        refresh_layout
+    done
+    wait "$listener" 2>/dev/null
+    trap - EXIT
+    exec 8<&-
+fi
+while sleep 3; do
+    refresh_layout
 done

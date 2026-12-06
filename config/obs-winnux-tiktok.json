@@ -1,0 +1,67 @@
+{
+  "version": "29.1.3",
+  "scenes": [
+    {
+      "name": "Winnux TikTok Vertical",
+      "uuid": "winnux-tiktok-main",
+      "items": [
+        {
+          "name": "Captura Pantalla (XSHM)",
+          "type": "xshm_input",
+          "settings": {
+            "capture_cursor": true,
+            "monitor": 0,
+            "crop_top": 0,
+            "crop_bottom": 0,
+            "crop_left": 420,
+            "crop_right": 420
+          },
+          "transform": {
+            "positionX": 0,
+            "positionY": 0,
+            "scaleX": 1.0,
+            "scaleY": 1.0,
+            "cropLeft": 0,
+            "cropTop": 0,
+            "cropRight": 0,
+            "cropBottom": 0
+          }
+        },
+        {
+          "name": "Overlay Logo Winnux",
+          "type": "image_source",
+          "settings": {
+            "file": "/home/plumst/Documentos/Win/Winnux/assets/winnux-hero.svg",
+            "color": 0xFFFFFFFF,
+            "opacity": 100
+          },
+          "transform": {
+            "positionX": 540,
+            "positionY": 150,
+            "scaleX": 0.3,
+            "scaleY": 0.3
+          }
+        }
+      ]
+    }
+  ],
+  "sources": [],
+  "output": {
+    "recording": {
+      "path": "/home/plumst/Documentos/Win/Produccion de video/03_EXPORTACIONES_LISTAS/TikTok/Videos",
+      "format": "mp4",
+      "encoder": "libx264",
+      "rate_control": "CBR",
+      "bitrate": 12000,
+      "keyframe_interval": 2,
+      "preset": "slow",
+      "profile": "high",
+      "fps": 30,
+      "rescale": "1080x1920"
+    }
+  },
+  "hotkeys": {
+    "start_recording": "Ctrl+Shift+R",
+    "stop_recording": "Ctrl+Shift+R"
+  }
+}

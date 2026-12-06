@@ -105,17 +105,17 @@ class MinimalSplashWindow(Gtk.Window):
         self.status = status or "Iniciando entorno Windows…"
         self.stop_file = stop_file
         self.opened_flag = opened_flag
+        self.before_wids = set(get_window_ids())
         self.exe_pixbuf = extract_exe_icon(exe_path)
 
         self.width = 380
         self.height = 104
         self.radius = 18.0
 
-        self.before_wids = set(get_window_ids().keys())
         self.start_time = time.monotonic()
         self.next_window_check = 0.9
         self.max_visible_time = 90.0 if status else 30.0
-        self.frame = 0
+        self.previous_tick = self.start_time
         self.alpha = 0.0
         self.scale = 0.95
         self.closing = False
@@ -145,7 +145,7 @@ class MinimalSplashWindow(Gtk.Window):
         self.connect("destroy", Gtk.main_quit)
 
         self.show_all()
-        GLib.timeout_add(16, self.on_tick)
+        GLib.timeout_add(33, self.on_tick)
 
     def on_draw(self, _widget, cr):
         # Limpiar completamente el lienzo RGBA
@@ -225,7 +225,7 @@ class MinimalSplashWindow(Gtk.Window):
         cr.fill()
 
         pill_w = 88.0
-        t = (math.sin(self.frame * 0.065 - math.pi / 2.0) + 1.0) / 2.0
+        t = (math.sin((time.monotonic() - self.start_time) * 4.06 - math.pi / 2.0) + 1.0) / 2.0
         px = bar_x + t * (bar_w - pill_w)
         rounded_rect_path(cr, px, bar_y, pill_w, bar_h, 1.5)
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.78 * self.alpha)
@@ -235,20 +235,22 @@ class MinimalSplashWindow(Gtk.Window):
         return False
 
     def on_tick(self):
-        elapsed = time.monotonic() - self.start_time
-        self.frame += 1
+        now = time.monotonic()
+        elapsed = now - self.start_time
+        delta = now - self.previous_tick
+        self.previous_tick = now
 
         if self.closing:
-            self.alpha = max(0.0, self.alpha - 0.14)
-            self.scale = max(0.95, self.scale - 0.008)
+            self.alpha = max(0.0, self.alpha - 8.75 * delta)
+            self.scale = max(0.95, self.scale - 0.5 * delta)
             if self.alpha <= 0.02:
                 self.destroy()
                 return False
         else:
             if self.alpha < 1.0:
-                self.alpha = min(1.0, self.alpha + 0.12)
+                self.alpha = min(1.0, self.alpha + 7.5 * delta)
             if self.scale < 1.0:
-                self.scale = min(1.0, self.scale + 0.008)
+                self.scale = min(1.0, self.scale + 0.5 * delta)
 
             if elapsed > self.max_visible_time or (self.stop_file and os.path.exists(self.stop_file)):
                 self.closing = True

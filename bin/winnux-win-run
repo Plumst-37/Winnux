@@ -27,12 +27,337 @@ dxvk_source() {
     fi
 }
 
+# ──────────────────────────────────────────────────────────────────────────────
+# FSR (FidelityFX Super Resolution) — Upscaling espacial para ganar FPS
+# ──────────────────────────────────────────────────────────────────────────────
+setup_fsr_env() {
+    local mode="$1"
+    case "$mode" in
+        1) export DXVK_FSR_MODE=1 ;;  # Calidad
+        2) export DXVK_FSR_MODE=2 ;;  # Balanceado
+        3) export DXVK_FSR_MODE=3 ;;  # Rendimiento
+        4) export DXVK_FSR_MODE=4 ;;  # Ultra rendimiento
+        *) unset DXVK_FSR_MODE ;;
+    esac
+    # Habilitar FSR en DXVK
+    export DXVK_ENABLE_FSR=1
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# CAS (Contrast Adaptive Sharpening) — Nitidez sin costo via vkBasalt/DXVK
+# ──────────────────────────────────────────────────────────────────────────────
+setup_cas_env() {
+    local strength="${1:-0.4}"  # 0.0-1.0, default 0.4
+    export DXVK_CAS_SHARPNESS="$strength"
+    export VKD3D_CAS_SHARPNESS="$strength"
+    export ENABLE_VKBASALT=1
+    export VKBASALT_CAS_SHARPNESS="$strength"
+    export VKBASALT_FFX_CAS=1
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# CPU Governor — Forzar performance durante gaming
+# ──────────────────────────────────────────────────────────────────────────────
+set_cpu_governor() {
+    local mode="$1"  # performance | powersave | reset
+    if command -v cpupower >/dev/null 2>&1; then
+        case "$mode" in
+            performance) sudo cpupower frequency-set -g performance >/dev/null 2>&1 || true ;;
+            powersave) sudo cpupower frequency-set -g powersave >/dev/null 2>&1 || true ;;
+            reset) sudo cpupower frequency-set -g schedutil >/dev/null 2>&1 || true ;;
+        esac
+    elif [ -d /sys/devices/system/cpu/cpu0/cpufreq ]; then
+        local gov
+        case "$mode" in
+            performance) gov="performance" ;;
+            powersave) gov="powersave" ;;
+            *) gov="schedutil" ;;
+        esac
+        for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+            echo "$gov" > "$cpu" 2>/dev/null || true
+        done
+    fi
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Thermal / Power Management — Evitar recalentamiento, mantener FPS estables
+# ──────────────────────────────────────────────────────────────────────────────
+setup_thermal_management() {
+    local profile="${1:-balanced}"  # performance | balanced | cool | silent | competitive
+
+    case "$profile" in
+        performance)
+            # Máximo FPS, temperatura controlada por hardware
+            export DXVK_FRAME_RATE=0
+            export MANGOHUD_FPS_LIMIT=0
+            ;;
+        balanced)
+            # 110 FPS cap, buen equilibrio temp/rendimiento
+            export DXVK_FRAME_RATE=110
+            export MANGOHUD_FPS_LIMIT=110
+            ;;
+        cool)
+            # 60 FPS cap, prioridad temperatura baja
+            export DXVK_FRAME_RATE=60
+            export MANGOHUD_FPS_LIMIT=60
+            # Reducir governor a powersave en CPUs que lo soporten
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 80 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            ;;
+        silent)
+            # 30-45 FPS, mínimo ruido ventiladores
+            export DXVK_FRAME_RATE=45
+            export MANGOHUD_FPS_LIMIT=45
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 60 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            ;;
+        competitive)
+            # Competitivo: latencia mínima, Reflex, 144+ FPS, sin límite
+            export DXVK_FRAME_RATE=0
+            export MANGOHUD_FPS_LIMIT=0
+            export DXVK_LATENCY=1
+            export RADV_PERFTEST="${RADV_PERFTEST},rt,samplerinfo"
+            export __GL_THREADED_OPTIMIZATIONS=1
+            export __GL_SYNC_TO_VBLANK=0
+            export VKD3D_CONFIG="dxr11,multi_queue"
+            export WINE_FULLSCREEN_FSR=1
+            export WINE_FULLSCREEN_FSR_STRENGTH=0
+            # CPU governor performance forzado
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "performance" > "$cpu" 2>/dev/null || true
+            done
+            # GPU maximum performance
+            if [ -d /sys/class/drm/card0/device/power_dpm_force_performance_level ]; then
+                echo "high" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true
+            fi
+            ;;
+    esac
+
+    # Habilitar AMD/Intel P-State power management si disponible
+    if [ -d /sys/devices/system/cpu/cpufreq/policy0 ]; then
+        echo "balance_performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true
+    fi
+
+    # GPU power profiles (requiere root, solo log)
+    if command -v radeontop >/dev/null 2>&1; then
+        printf 'AMD GPU: power profile disponible via radeontop\n' >> "$LOG_FILE"
+    fi
+    if [ -d /sys/class/drm/card0/device/power_dpm_force_performance_level ]; then
+        echo "auto" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true
+    fi
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Detectar tipo de juego/app para perfil térmico automático
+# ──────────────────────────────────────────────────────────────────────────────
+detect_thermal_profile() {
+    local target="$1"
+    local name="$(basename "$target" | tr '[:upper:]' '[:lower:]')"
+
+    # Juegos competitivos / esports (Reflex, latencia mínima, 144+ FPS) → competitive
+    if [[ "$name" =~ (valorant|cs2|csgo|overwatch|apex|warzone|fortnite|pubg|rocket.league|rainbow.six|r6s|quake|unreal.tournament|halo.infinite|destiny2|battlefield.2042|bf2042|cod|call.of.duty|mw2|mw3|warzone2|dmz|tarkov|escape.from.tarkov) ]]; then
+        echo "competitive"
+        return
+    fi
+
+    # Juegos pesados (AAA, ray tracing, open world) → balanced
+    if [[ "$name" =~ (cyberpunk|rdr2|witcher3|gta5|witcher|assassin|far.cry|metro.exodus|control|death.stranding|horizon|god.of.war|spider.man|days.gone|red.dead|shadow.of.the.tomb|tombraider|resident.evil|re4|re8|village|elden.ring|dark.souls|sekiro|bloodborne) ]]; then
+        echo "balanced"
+        return
+    fi
+
+    # Juegos ligeros / esports / indie → cool
+    if [[ "$name" =~ (minecraft|roblox|league|dota2|cs1.6|source|half.life|portal|team.fortress|left4dead|gmod|terraria|stardew|factorio|rimworld|kenshi|mount.and.blade|project.zomboid|7.days|the.forest|raft|valheim|deep.rock|gtfo|phasmophobia|among.us|fall.guys|rocket.league) ]]; then
+        echo "cool"
+        return
+    fi
+
+    # Launchers, installers, tools → performance (rápido, corta duración)
+    if [[ "$name" =~ (launcher|updater|installer|setup|uninstall|repair|config|settings|benchmark) ]]; then
+        echo "performance"
+        return
+    fi
+
+    # Por defecto: balanced
+    echo "balanced"
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Wine optimizations per game type
+# ──────────────────────────────────────────────────────────────────────────────
+setup_wine_environment() {
+    local renderer="$1"
+    local game_type="$2"  # dx9 | dx11 | dx12 | vulkan | opengl | unknown
+
+    # Common Wine optimizations
+    export WINE_CPU_TOPOLOGY="$(nproc):$(nproc):1:1"
+    export WINE_LARGE_ADDRESS_AWARE=1
+    export WINEDEBUG="${WINEDEBUG:--all,err+all}"
+    export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d;mscoree,mshtml=d}"
+
+    # DXVK specific
+    if [ "$renderer" = "dxvk" ]; then
+        # Pipeline cache persistente
+        export DXVK_STATE_CACHE=1
+        export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableStateCache=1;"
+
+        # Async compute para mejor utilización GPU
+        export DXVK_ASYNC=1
+
+        # Reducir stutter compilación shaders
+        export DXVK_CONFIG="${DXVK_CONFIG}dxvk.numCompilerThreads=$(nproc);"
+
+        case "$game_type" in
+            dx9)
+                # DX9 games: optimizaciones específicas
+                export DXVK_CONFIG="${DXVK_CONFIG}d3d9.clampNegativeLodBias=1;d3d9.samplerAnisotropy=8;"
+                ;;
+            dx11)
+                # DX11 games: mejor pipeline
+                export DXVK_CONFIG="${DXVK_CONFIG}d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;"
+                ;;
+            dx12)
+                # DX12 via VKD3D
+                export VKD3D_CONFIG="${VKD3D_CONFIG:-}multi_queue=1,dxr=1,upload_hvv=1;"
+                ;;
+        esac
+    fi
+
+    # WineD3D (OpenGL) optimizations
+    if [ "$renderer" = "wined3d" ] || [ "$renderer" = "wined3d-dxvk" ]; then
+        export __GL_THREADED_OPTIMIZATIONS=1
+        export __GL_SYNC_TO_VBLANK=0
+        export __GL_YIELD=NOTHING
+        export MESA_GL_THREAD=true
+        export MESA_GLSL_CACHE_DISABLE=false
+        export MESA_SHADER_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/mesa_shader_cache"
+        mkdir -p "$MESA_SHADER_CACHE_DIR" 2>/dev/null || true
+    fi
+
+    # Vulkan native apps
+    if [ "$renderer" = "wine" ] && [ "$game_type" = "vulkan" ]; then
+        export VK_INSTANCE_LAYERS=""
+        export VK_LAYER_PATH=""
+        export MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1
+    fi
+
+    # Latencia input / frame pacing
+    export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+    export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
+    export vblank_mode=0
+    export __GL_SYNC_TO_VBLANK=0
+
+    # Memory allocators
+    export MESA_VK_ALLOCATOR=1
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Vulkan/Mesa/DXVK/VKD3D Optimizaciones de renderizado y latencia
+# ──────────────────────────────────────────────────────────────────────────────
+setup_rendering_env() {
+    local renderer="$1"  # dxvk | wine-d3d12 | wined3d
+    local gpu_vendor="$2"  # amd | nvidia | intel | unknown
+
+    # ─── General Vulkan / DXVK / VKD3D ───
+    # Reducir latencia de presentación
+    export DXVK_FRAME_RATE=0
+    export VKD3D_FRAME_RATE=0
+    # Habilitar async compute (mejor uso de GPU)
+    export DXVK_ASYNC=1
+    export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}no_synchronization=1"
+    # Pipeline cache más agresivo
+    export DXVK_STATE_CACHE=1
+    export VKD3D_SHADER_MODEL=6_6
+    # Desactivar validación Vulkan (overhead)
+    export VK_INSTANCE_LAYERS=""
+    export VK_LAYER_PATH=""
+
+    # ─── AMD (RADV/RDNA) ───
+    if [ "$gpu_vendor" = "amd" ] || [ "$gpu_vendor" = "unknown" ]; then
+        # RADV_PERFTEST: optimizaciones clave para gaming
+        export RADV_PERFTEST="${RADV_PERFTEST:-nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt}"
+        # Desactivar DCC para compatibilidad (algunos juegos)
+        export AMD_DEBUG="${AMD_DEBUG:-nodcc}"
+        # Hacer que el driver use memoria visible al host para buffers pequeños
+        export RADV_FORCE_VRS=0
+        # Tiling óptimo
+        export RADV_TILE_MODE=linear
+    fi
+
+    # ─── NVIDIA (NVK/propietario) ───
+    if [ "$gpu_vendor" = "nvidia" ]; then
+        # Threaded submit para menor latencia CPU
+        export __GL_THREADED_OPTIMIZATIONS=1
+        export __GL_SYNC_TO_VBLANK=0
+        export __GL_YIELD=NOTHING
+        # Permitir que DXVK use extensiones NVIDIA
+        export DXVK_ENABLE_NVAPI=1
+        export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}force_vendor_id=0x10de"
+    fi
+
+    # ─── Intel (ANV) ───
+    if [ "$gpu_vendor" = "intel" ]; then
+        export ANV_PRIMITIVE_REPLICATION=1
+        export INTEL_DEBUG="${INTEL_DEBUG:-norbc,no16,no8,no32}"
+    fi
+
+    # ─── Wine / D3D12 / VKD3D-Proton ───
+    if [ "$renderer" = "wine-d3d12" ] || [ "$renderer" = "dxvk" ]; then
+        # VKD3D-Proton config para D3D12
+        export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}multi_queue=1,dxr=1,raytracing=1,upload_hvv=1"
+        # Desactivar validación de shaders en runtime
+        export VKD3D_SHADER_VALIDATION=0
+        # Habilitar SAMPLER_FEEDBACK (mejor streaming de texturas)
+        export VKD3D_SAMPLER_FEEDBACK=1
+    fi
+
+    # ─── Wine optimizaciones generales ───
+    export WINE_CPU_TOPOLOGY="$(nproc):$(nproc):1:1"  # sockets:cores:threads:dies
+    export WINE_LARGE_ADDRESS_AWARE=1
+    export WINEDEBUG="${WINEDEBUG:--all,err+all}"
+    # Evitar wineboot innecesario
+    export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d;mscoree,mshtml=d}"
+
+    # ─── Latencia de input / frame pacing ───
+    export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+    export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
+    # Forzar triple buffering en Vulkan si VSync on
+    export vblank_mode=0
+    export __GL_SYNC_TO_VBLANK=0
+
+    # ─── Memory allocators (mejor fragmentation) ───
+    export MESA_VK_ALLOCATOR=1
+    export AMD_VULKAN_ICD=radv
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Detectar vendor GPU
+# ──────────────────────────────────────────────────────────────────────────────
+detect_gpu_vendor() {
+    local vendor="unknown"
+    if command -v vulkaninfo >/dev/null 2>&1; then
+        local vinfo
+        vinfo=$(LC_ALL=C timeout 3 vulkaninfo --summary 2>/dev/null | head -100)
+        if echo "$vinfo" | grep -qi "vendorID.*0x1002\|AMD\|RADV"; then
+            vendor="amd"
+        elif echo "$vinfo" | grep -qi "vendorID.*0x10de\|NVIDIA\|NVK"; then
+            vendor="nvidia"
+        elif echo "$vinfo" | grep -qi "vendorID.*0x8086\|INTEL\|ANV"; then
+            vendor="intel"
+        fi
+    fi
+    printf '%s\n' "$vendor"
+}
+
 if [ "${1:-}" = --check-dxvk ]; then
     dxvk_source
     exit $?
 fi
 
 RECONFIGURE=0
+DOCUMENTS=0
 FORCE_WINE=0
 FORCE_WINED3D=0
 GPU_OVERRIDE=""
@@ -42,6 +367,7 @@ CAPTURE_AUTO=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --reconfigure|-r) RECONFIGURE=1 ;;
+        --documents) DOCUMENTS=1; FORCE_WINE=1 ;;
         --wine) FORCE_WINE=1 ;;
         --wined3d) FORCE_WINE=1; FORCE_WINED3D=1 ;;
         --dedicated) GPU_OVERRIDE=dedicated ;;
@@ -91,7 +417,7 @@ RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winnux-run.XXXXXXXX")" || exit 1
 SPLASH_PID=""
 cleanup() {
     [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null || true
-    rm -f -- "$RUNTIME_DIR/stop" "$RUNTIME_DIR/opened"
+    rm -f -- "$RUNTIME_DIR/stop" "$RUNTIME_DIR/opened" "$RUNTIME_DIR/paths"
     rmdir -- "$RUNTIME_DIR" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -125,8 +451,8 @@ done
 
 get_saved_app_meta() {
     local db="${HOME}/.local/share/winnux/winapps.db"
-    [ -f "$db" ] || { echo "win10|programa|auto|auto|auto|auto|off"; return; }
-    python3 - "$db" "$TARGET" <<'PY' 2>/dev/null || echo "win10|programa|auto|auto|auto|auto|off"
+    [ -f "$db" ] || return 1
+    python3 - "$db" "$TARGET" <<'PY' 2>/dev/null
 import os, sys
 db_path, target = sys.argv[1], os.path.realpath(sys.argv[2])
 with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -134,7 +460,7 @@ with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
         parts = line.strip().split("|")
         if len(parts) >= 4:
             p = parts[1].strip()
-            if p and os.path.realpath(p) == target:
+            if p == target or (p and os.path.realpath(p) == target):
                 wv = parts[3].strip() or "win10"
                 cat = parts[5].strip() if len(parts) >= 6 and parts[5].strip() else "programa"
                 renderer = parts[6].strip() if len(parts) >= 7 else "auto"
@@ -143,12 +469,16 @@ with open(db_path, "r", encoding="utf-8", errors="ignore") as f:
                 gpu = "dedicated" if len(parts) >= 8 and parts[7].strip() == "dedicated" else "auto"
                 vsync = "off" if len(parts) >= 9 and parts[8].strip() == "off" else "auto"
                 fps = parts[9].strip() if len(parts) >= 10 else "auto"
-                if fps not in ("30", "45", "60", "90", "110", "120"):
+                if fps == "120":
+                    fps = "110"
+                if fps not in ("30", "45", "60", "90", "110"):
                     fps = "auto"
                 hud = "on" if len(parts) >= 11 and parts[10].strip() == "on" else "off"
-                print(f"{wv}|{cat}|{renderer}|{gpu}|{vsync}|{fps}|{hud}")
+                fsr = parts[11].strip() if len(parts) >= 12 else "0"
+                thermal = parts[12].strip() if len(parts) >= 13 else "balanced"
+                print(f"{wv}|{cat}|{renderer}|{gpu}|{vsync}|{fps}|{hud}|{fsr}|{thermal}")
                 sys.exit(0)
-print("win10|programa|auto|auto|auto|auto|off")
+sys.exit(1)
 PY
 }
 
@@ -256,13 +586,15 @@ run_windows_batch() {
     WINNUX_BATCH_COMMAND="$command" "${RUN_WRAPPER[@]}" wine cmd /d /v:off /c '%WINNUX_BATCH_COMMAND%'
 }
 
-if [ -n "$REG_BIN" ] && [ -z "$CAPTURE_MOTOR" ]; then
+saved_meta=$(get_saved_app_meta)
+if [ -n "$REG_BIN" ] && [ -z "$CAPTURE_MOTOR" ] && { [ "$RECONFIGURE" -eq 1 ] || [ -z "$saved_meta" ]; }; then
     if [ "$RECONFIGURE" -eq 1 ]; then
         "$REG_BIN" --reconfigure "$TARGET"
     else
         "$REG_BIN" "$TARGET"
     fi
     [ $? -eq 2 ] && exit 0
+    saved_meta=$(get_saved_app_meta)
 fi
 
 DEFAULT_WINE_DIR="${WINEPREFIX:-${HOME}/.local/share/winnux/wineprefix}"
@@ -270,7 +602,9 @@ DEFAULT_WINE_DRIVE="$(realpath -m -- "$DEFAULT_WINE_DIR/drive_c")"
 DXVK_WINE_DIR="${HOME}/.local/share/winnux/wineprefix-dxvk"
 DXVK_DRIVE="$(realpath -m -- "$DXVK_WINE_DIR/drive_c")"
 while true; do
-    IFS='|' read -r SAVED_WINVER SAVED_CAT SAVED_RENDERER SAVED_GPU SAVED_VSYNC SAVED_FPS SAVED_HUD < <(get_saved_app_meta)
+    IFS='|' read -r SAVED_WINVER SAVED_CAT SAVED_RENDERER SAVED_GPU SAVED_VSYNC SAVED_FPS SAVED_HUD SAVED_FSR SAVED_THERMAL <<< "${saved_meta:-win10|programa|auto|auto|auto|auto|off|0|balanced}"
+    SAVED_FSR="${SAVED_FSR:-0}"
+    SAVED_THERMAL="${SAVED_THERMAL:-balanced}"
     if [ -n "$CAPTURE_MOTOR" ]; then
         SAVED_CAT=juego
         SAVED_RENDERER=dxvk
@@ -323,13 +657,32 @@ while true; do
     cd "$(dirname -- "$TARGET")" || exit 1
     FAILURE=""
     GPU_WRAPPER=()
-    if [ "$GPU_PREFERENCE" = dedicated ] && command -v switcherooctl >/dev/null 2>&1 &&
+    if [ -z "$GPU_OVERRIDE" ] && [ -n "${DRI_PRIME:-}${__NV_PRIME_RENDER_OFFLOAD:-}" ]; then
+        printf 'Se conserva la selección gráfica del entorno.\n' >> "$LOG_FILE"
+    elif [ "$GPU_PREFERENCE" = dedicated ] && command -v switcherooctl >/dev/null 2>&1 &&
        LC_ALL=C timeout 2 switcherooctl list 2>/dev/null | grep -Eq '^[[:space:]]*Default:[[:space:]]+no[[:space:]]*$'; then
         GPU_WRAPPER=(switcherooctl launch)
         printf 'Preferencia gráfica: GPU dedicada (switcheroo-control)\n' >> "$LOG_FILE"
     elif [ "$GPU_PREFERENCE" != auto ] && [ -d /proc/driver/nvidia/gpus ]; then
         GPU_WRAPPER=(env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia)
         printf 'Preferencia gráfica: NVIDIA PRIME\n' >> "$LOG_FILE"
+    elif [ "$GPU_PREFERENCE" = dedicated ] && command -v vulkaninfo >/dev/null 2>&1 &&
+         mesa_gpu=$(LC_ALL=C timeout 3 vulkaninfo --summary 2>/dev/null | awk '
+            function adapter() {
+                if (type ~ /DISCRETE_GPU$/ && driver ~ /^(radv|anv|intel|nvk)$/ &&
+                    vendor ~ /^0x[[:xdigit:]]+$/ && device ~ /^0x[[:xdigit:]]+$/) {
+                    print substr(vendor, 3) ":" substr(device, 3); found=1
+                }
+            }
+            /^GPU[0-9]+:/ {adapter(); if (found) exit; type=driver=vendor=device=""}
+            $1=="deviceType" {type=$3}
+            $1=="driverName" {driver=tolower($3)}
+            $1=="vendorID" {vendor=$3}
+            $1=="deviceID" {device=$3}
+            END {if (!found) adapter()}
+         ') && [ -n "$mesa_gpu" ]; then
+        GPU_WRAPPER=(env "DRI_PRIME=$mesa_gpu")
+        printf 'Preferencia gráfica: Mesa PRIME (%s)\n' "$mesa_gpu" >> "$LOG_FILE"
     elif [ "$GPU_PREFERENCE" != auto ]; then
         printf 'Preferencia gráfica: automática (sin GPU alternativa detectada)\n' >> "$LOG_FILE"
     fi
@@ -341,21 +694,62 @@ while true; do
     fi
     MANGOHUD_FPS_LIMIT=""
     PLAY_CAPTURE=""
-    if [ -n "$CAPTURE_MOTOR" ]; then
-        GPU_WRAPPER+=(env -u DXVK_FRAME_RATE)
-        DXVK_OPTIONS="${DXVK_OPTIONS:+${DXVK_OPTIONS}; }dxgi.maxFrameRate = -1; d3d9.maxFrameRate = -1"
-        printf 'Comparación de motores: límite de FPS de DXVK desactivado durante la medición.\n' >> "$LOG_FILE"
-    elif [ "$SAVED_FPS" != auto ]; then
-        if [ "$USE_WINED3D" -eq 1 ] || [ "$SAVED_RENDERER" = wine-d3d12 ] || [ "$SAVED_RENDERER" = wine ]; then
+    if [ "$SAVED_FPS" != auto ]; then
+        if [ "$USE_WINED3D" -eq 1 ] || [ "$SAVED_RENDERER" = wine-d3d12 ] || [ "$SAVED_RENDERER" = wine ] ||
+           { [ "$SAVED_RENDERER" = auto ] && command -v mangohud >/dev/null 2>&1; }; then
             MANGOHUD_FPS_LIMIT="$SAVED_FPS"
         else
             GPU_WRAPPER+=(env "DXVK_FRAME_RATE=$SAVED_FPS")
             printf 'Límite solicitado a DXVK: %s FPS.\n' "$SAVED_FPS" >> "$LOG_FILE"
         fi
     fi
+    if [ -n "$CAPTURE_MOTOR" ] && [ -n "$MANGOHUD_FPS_LIMIT" ]; then
+        printf 'fps_limit=%s\nfps_limit_method=early\n' "$MANGOHUD_FPS_LIMIT" >> "$CAPTURE_DIR/mangohud.conf" || exit 1
+    fi
     if [ -n "$DXVK_OPTIONS" ]; then
         GPU_WRAPPER+=(env "DXVK_CONFIG=$DXVK_OPTIONS")
     fi
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # Thermal Profile — Gestión de temperatura y FPS según tipo de juego
+    # ──────────────────────────────────────────────────────────────────────────────
+    THERMAL_PROFILE="balanced"
+    if [ "$SAVED_CAT" = "juego" ]; then
+        THERMAL_PROFILE="$(detect_thermal_profile "$TARGET")"
+        setup_thermal_management "$THERMAL_PROFILE"
+        printf 'Perfil térmico: %s (FPS cap: %s).\n' "$THERMAL_PROFILE" "${DXVK_FRAME_RATE:-0}" >> "$LOG_FILE"
+    fi
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # Wine/DXVK Environment — Optimizaciones por tipo de API gráfica
+    # ──────────────────────────────────────────────────────────────────────────────
+    GAME_API="unknown"
+    case "$SAVED_RENDERER" in
+        dxvk)
+            # Detectar API por extensiones DLL del exe
+            if command -v objdump >/dev/null 2>&1; then
+                dlls=$(objdump -p "$TARGET" 2>/dev/null | grep "DLL Name:" | tr '[:upper:]' '[:lower:]')
+                if echo "$dlls" | grep -q "d3d12.dll"; then GAME_API="dx12"
+                elif echo "$dlls" | grep -q "d3d11.dll"; then GAME_API="dx11"
+                elif echo "$dlls" | grep -q "d3d9.dll"; then GAME_API="dx9"
+                elif echo "$dlls" | grep -q "vulkan-1.dll"; then GAME_API="vulkan"
+                elif echo "$dlls" | grep -q "opengl32.dll"; then GAME_API="opengl"
+                fi
+            fi
+            ;;
+        wine-d3d12)
+            GAME_API="dx12"
+            ;;
+        wined3d|wined3d-dxvk)
+            GAME_API="dx11"
+            ;;
+        wine)
+            GAME_API="opengl"
+            ;;
+    esac
+    setup_wine_environment "$SAVED_RENDERER" "$GAME_API"
+    printf 'Wine env: renderer=%s, api=%s.\n' "$SAVED_RENDERER" "$GAME_API" >> "$LOG_FILE"
+
     if [ -z "$CAPTURE_MOTOR" ] && { [ "$SAVED_HUD" = on ] || [ -n "$MANGOHUD_FPS_LIMIT" ]; }; then
         if command -v mangohud >/dev/null 2>&1; then
             MANGOHUD_OPTIONS=no_display
@@ -364,7 +758,7 @@ while true; do
                 printf 'Contador de FPS solicitado con MangoHud.\n' >> "$LOG_FILE"
             fi
             if [ -n "$MANGOHUD_FPS_LIMIT" ]; then
-                MANGOHUD_OPTIONS+=",fps_limit=$MANGOHUD_FPS_LIMIT"
+                MANGOHUD_OPTIONS+=",fps_limit=$MANGOHUD_FPS_LIMIT,fps_limit_method=early"
                 printf 'Límite solicitado mediante MangoHud: %s FPS.\n' "$MANGOHUD_FPS_LIMIT" >> "$LOG_FILE"
             fi
             if [ "$SAVED_CAT" = juego ] && [[ "${TARGET,,}" == *.exe ]] &&
@@ -393,6 +787,99 @@ while true; do
             GPU_WRAPPER+=(env "DXVK_STATE_CACHE_PATH=$cache_dir")
             printf 'Directorio de caché de DXVK: %s\n' "$cache_dir" >> "$LOG_FILE"
         fi
+    fi
+
+    if [ "$SAVED_CAT" = "juego" ] && command -v gamemoderun >/dev/null 2>&1; then
+        GPU_WRAPPER+=(gamemoderun)
+        printf 'Rendimiento: GameMode solicitado.\n' >> "$LOG_FILE"
+    elif [ "$SAVED_CAT" = juego ] && command -v ionice >/dev/null 2>&1 &&
+         ionice -c 2 -n 0 true >/dev/null 2>&1; then
+        GPU_WRAPPER+=("ionice" "-c" "2" "-n" "0")
+        printf 'Rendimiento: prioridad de E/S solicitada para el juego.\n' >> "$LOG_FILE"
+    fi
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # FSR (FidelityFX Super Resolution) — Upscaling para ganar FPS en GPUs débiles
+    # ──────────────────────────────────────────────────────────────────────────────
+    FSR_MODE="${SAVED_FSR:-0}"
+    if [ "$SAVED_CAT" = "juego" ] && [ "$FSR_MODE" != "0" ] && [ "$SAVED_RENDERER" = "dxvk" ]; then
+        setup_fsr_env "$FSR_MODE"
+        printf 'FSR activado: modo %s (calidad→rendimiento).\n' "$FSR_MODE" >> "$LOG_FILE"
+    fi
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # CPU Governor — Forzar performance durante gaming
+    # ──────────────────────────────────────────────────────────────────────────────
+    if [ "$SAVED_CAT" = "juego" ]; then
+        # Usar perfil térmico guardado en lugar de solo performance
+        THERMAL_PROFILE="${SAVED_THERMAL:-balanced}"
+        setup_thermal_management "$THERMAL_PROFILE"
+        printf 'Perfil térmico: %s (FPS cap: %s).\n' "$THERMAL_PROFILE" "${DXVK_FRAME_RATE:-0}" >> "$LOG_FILE"
+        # Restaurar governor al salir
+        trap 'set_cpu_governor reset' EXIT
+    fi
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # Desactivar compositor (Picom) en fullscreen para 0 overhead
+    # ──────────────────────────────────────────────────────────────────────────────
+    if [ "$SAVED_CAT" = "juego" ] && command -v picom >/dev/null 2>&1; then
+        # Guardar estado actual de picom
+        if pgrep -x picom >/dev/null; then
+            PICOM_WAS_RUNNING=1
+            pkill -x picom 2>/dev/null
+            printf 'Compositor (Picom) detenido para gaming.\n' >> "$LOG_FILE"
+            trap 'sleep 0.5; picom --config ~/.config/winnux/picom/picom.conf --backend glx -b 2>/dev/null || true' EXIT
+        else
+            PICOM_WAS_RUNNING=0
+        fi
+    fi
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # CAS (Contrast Adaptive Sharpening) — Nitidez sin costo de rendimiento
+    # ──────────────────────────────────────────────────────────────────────────────
+    CAS_STRENGTH="0.4"
+    if [ -f "$HOME/.config/winnux/state.conf" ]; then
+        CAS_STRENGTH=$(grep '^CAS_STRENGTH=' "$HOME/.config/winnux/state.conf" | cut -d'=' -f2 | tr -d '"'"'")
+    fi
+    if [ "$SAVED_CAT" = "juego" ] && [ "$SAVED_RENDERER" = "dxvk" ]; then
+        setup_cas_env "$CAS_STRENGTH"
+        printf 'CAS (Sharpening) activado: strength=%s.\n' "$CAS_STRENGTH" >> "$LOG_FILE"
+    fi
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # Wine/DXVK Environment — Optimizaciones por tipo de API gráfica detectada
+    # ──────────────────────────────────────────────────────────────────────────────
+    GAME_API="unknown"
+    case "$SAVED_RENDERER" in
+        dxvk)
+            if command -v objdump >/dev/null 2>&1; then
+                dlls=$(objdump -p "$TARGET" 2>/dev/null | grep "DLL Name:" | tr '[:upper:]' '[:lower:]')
+                if echo "$dlls" | grep -q "d3d12.dll"; then GAME_API="dx12"
+                elif echo "$dlls" | grep -q "d3d11.dll"; then GAME_API="dx11"
+                elif echo "$dlls" | grep -q "d3d9.dll"; then GAME_API="dx9"
+                elif echo "$dlls" | grep -q "vulkan-1.dll"; then GAME_API="vulkan"
+                elif echo "$dlls" | grep -q "opengl32.dll"; then GAME_API="opengl"
+                fi
+            fi
+            ;;
+        wine-d3d12) GAME_API="dx12" ;;
+        wined3d|wined3d-dxvk) GAME_API="dx11" ;;
+        wine) GAME_API="opengl" ;;
+    esac
+    setup_wine_environment "$SAVED_RENDERER" "$GAME_API"
+    printf 'Wine env: renderer=%s, api=%s.\n' "$SAVED_RENDERER" "$GAME_API" >> "$LOG_FILE"
+
+    # ──────────────────────────────────────────────────────────────────────────────
+    # Optimizaciones de renderizado Vulkan/DXVK/VKD3D por GPU vendor
+    # ──────────────────────────────────────────────────────────────────────────────
+    RENDER_OPTS="on"
+    if [ -f "$HOME/.config/winnux/state.conf" ]; then
+        RENDER_OPTS=$(grep '^RENDER_OPTS=' "$HOME/.config/winnux/state.conf" | cut -d'=' -f2 | tr -d '"'"'")
+    fi
+    GPU_VENDOR="$(detect_gpu_vendor)"
+    if [ "$SAVED_CAT" = "juego" ] && [ "$RENDER_OPTS" = "on" ] && [ "$SAVED_RENDERER" != "wine" ] && [ "$SAVED_RENDERER" != "wined3d" ] && [ "$SAVED_RENDERER" != "wined3d-dxvk" ]; then
+        setup_rendering_env "$SAVED_RENDERER" "$GPU_VENDOR"
+        printf 'Optimizaciones de render: renderer=%s, gpu=%s.\n' "$SAVED_RENDERER" "$GPU_VENDOR" >> "$LOG_FILE"
     fi
 
     if [ -n "$VESSEL_BIN" ] && [ "$USE_WINE" -eq 0 ]; then
@@ -438,15 +925,6 @@ while true; do
             printf 'Motor gráfico solicitado: DXVK (Direct3D 8–11)\n' >> "$LOG_FILE"
         fi
 
-        if [ "$SAVED_CAT" = "juego" ] && command -v gamemoderun >/dev/null 2>&1; then
-            RUN_WRAPPER+=(gamemoderun)
-            printf 'Rendimiento: GameMode solicitado.\n' >> "$LOG_FILE"
-        elif [ "$SAVED_CAT" = juego ] && command -v ionice >/dev/null 2>&1 &&
-             ionice -c 2 -n 0 true >/dev/null 2>&1; then
-            RUN_WRAPPER+=("ionice" "-c" "2" "-n" "0")
-            printf 'Rendimiento: prioridad de E/S solicitada para el juego.\n' >> "$LOG_FILE"
-        fi
-
         if [ -n "$CAPTURE_MOTOR" ]; then
             RUN_WRAPPER+=(env -u MANGOHUD_CONFIG "MANGOHUD_CONFIGFILE=$CAPTURE_DIR/mangohud.conf" mangohud --dlsym)
         fi
@@ -456,6 +934,37 @@ while true; do
             trap 'polybar-msg cmd show >/dev/null 2>&1 || true' EXIT
         fi
         printf 'Iniciando archivo con Wine.\n' >> "$LOG_FILE"
+        launch_args=("${APP_ARGS[@]}")
+        if [ "$DOCUMENTS" -eq 1 ]; then
+            message=""
+            for document in "${APP_ARGS[@]}"; do
+                if [ ! -f "$document" ]; then
+                    message="No se pudo abrir el archivo: $document"
+                    break
+                fi
+            done
+            if [ -z "$message" ] && [ "${#APP_ARGS[@]}" -gt 0 ]; then
+                if winepath -0 -w "${APP_ARGS[@]}" >"$RUNTIME_DIR/paths" 2>>"$LOG_FILE"; then
+                    mapfile -d '' -t launch_args < "$RUNTIME_DIR/paths"
+                    if [ "${#launch_args[@]}" -ne "${#APP_ARGS[@]}" ]; then
+                        message="Wine no pudo convertir todas las rutas."
+                    fi
+                    for converted in "${launch_args[@]}"; do
+                        [ -n "$converted" ] || message="Wine devolvió una ruta vacía."
+                    done
+                else
+                    message="Wine no pudo preparar los archivos seleccionados."
+                fi
+                rm -f -- "$RUNTIME_DIR/paths"
+            fi
+            if [ -n "$message" ]; then
+                printf '%s\n' "$message" >> "$LOG_FILE"
+                if command -v zenity >/dev/null && [ -n "${DISPLAY:-}" ]; then
+                    zenity --error --no-markup --text="$message"
+                fi
+                exit 1
+            fi
+        fi
         case "$extension" in
             msi) "${RUN_WRAPPER[@]}" wine msiexec /i "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1 ;;
             bat|cmd) run_windows_batch >>"$LOG_FILE" 2>&1 ;;
@@ -463,7 +972,7 @@ while true; do
                 printf 'El código corresponde a la apertura del acceso directo mediante Wine Start.\n' >> "$LOG_FILE"
                 "${RUN_WRAPPER[@]}" wine start /unix "$TARGET" >>"$LOG_FILE" 2>&1
                 ;;
-            *) "${RUN_WRAPPER[@]}" wine "$TARGET" "${APP_ARGS[@]}" >>"$LOG_FILE" 2>&1 ;;
+            *) "${RUN_WRAPPER[@]}" wine "$TARGET" "${launch_args[@]}" >>"$LOG_FILE" 2>&1 ;;
         esac
         RC=$?
         if [ "$BAR_HIDDEN_FOR_GAME" -eq 1 ]; then
@@ -502,13 +1011,15 @@ while true; do
         options=(--reconfigure --error-code "$ERR_CODE" --log-file "$LOG_FILE")
         if [ -n "$VESSEL_BIN" ] && [ "$USE_WINE" -eq 0 ] && command -v wine >/dev/null 2>&1; then
             options+=(--offer-wine)
-        elif [ "$USE_WINED3D" -eq 0 ] && [ "$SAVED_RENDERER" != wine-d3d12 ] && [ -z "$FAILURE" ] &&
+        elif [ "$USE_WINED3D" -eq 0 ] && [ "$SAVED_RENDERER" != wine-d3d12 ] && { [ -z "$FAILURE" ] || [ "$FAILURE" = WIN-DXVK-SETUP ]; } &&
              command -v wine >/dev/null 2>&1 &&
              [[ "${TARGET,,}" == *.exe || "${TARGET,,}" == *.lnk ]]; then
             options+=(--offer-wined3d)
         fi
         "$REG_BIN" "$TARGET" "${options[@]}"
-        case "$?" in
+        response=$?
+        saved_meta=$(get_saved_app_meta)
+        case "$response" in
             0) continue ;;
             3) FORCE_WINE=1; continue ;;
             4) FORCE_WINE=1; FORCE_WINED3D=1; continue ;;
