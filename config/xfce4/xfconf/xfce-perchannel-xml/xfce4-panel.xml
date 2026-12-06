@@ -58,9 +58,10 @@
     <property name="plugin-2" type="string" value="tasklist">
       <property name="flat-buttons" type="bool" value="true"/>
       <property name="show-handle" type="bool" value="false"/>
-      <property name="show-labels" type="bool" value="true"/>
+      <property name="show-labels" type="bool" value="false"/>
       <property name="grouping" type="uint" value="1"/>
       <property name="middle-click" type="uint" value="1"/>
+      <property name="icon-size" type="uint" value="16"/>
     </property>
     <property name="plugin-3" type="string" value="separator">
       <property name="expand" type="bool" value="true"/>
@@ -69,7 +70,7 @@
     <property name="plugin-4" type="string" value="genmon">
       <property name="command" type="string" value="winnux-updates-status --plain"/>
       <property name="use-label" type="bool" value="false"/>
-      <property name="update-period" type="int" value="900000"/>
+      <property name="update-period" type="int" value="1800000"/>
     </property>
     <property name="plugin-5" type="string" value="systray">
       <property name="square-icons" type="bool" value="true"/>
@@ -85,7 +86,7 @@
     <property name="plugin-16" type="string" value="genmon">
       <property name="command" type="string" value="winnux-quick-status"/>
       <property name="use-label" type="bool" value="false"/>
-      <property name="update-period" type="int" value="3000"/>
+      <property name="update-period" type="int" value="5000"/>
     </property>
     <property name="plugin-11" type="string" value="launcher">
       <property name="items" type="array">

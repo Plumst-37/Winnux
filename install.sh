@@ -411,6 +411,223 @@ if [ -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" ]; then
     cp -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" "${HOME}/.config/gtk-3.0/gtk.css"
 fi
 
+# ──────────────────────────────────────────────────────────────────────────────
+# OPTIMIZACIÓN SISTEMA OPERATIVO — Ligereza y fluidez
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Desactivar servicios systemd innecesarios para ahorrar RAM/CPU
+echo "[+] Optimizando servicios systemd..."
+SERVICES_TO_DISABLE=(
+    "bluetooth.service"           # Bluetooth (se activa bajo demanda via dbus)
+    "cups.service"                # Impresión (la mayoría no usa impresora)
+    "cups-browsed.service"
+    "avahi-daemon.service"        # mDNS/DNS-SD (local network discovery)
+    "avahi-daemon.socket"
+    "ModemManager.service"        # Modems 3G/4G (poco común en desktop)
+    "accounts-daemon.service"     # User accounts (systemd-logind lo maneja)
+    "packagekit.service"          # Software updates (manual via apt/dnf/pacman)
+    "upower.service"              # Power management (xfce4-power-manager lo hace)
+    "colord.service"              # Color management (solo para impresión profesional)
+    "fwupd.service"               # Firmware updates (manual)
+    "boltd.service"               # Thunderbolt (solo si hay hardware)
+    "gdm.service"                 # GDM (usamos SDDM/lightdm o startx)
+    "plymouth-quit-wait.service"  # Boot splash wait
+    "systemd-timesyncd.service"   # NTP (usar chrony o ntpdate manual)
+    "man-db.timer"                # Man page index (manual)
+    "apt-daily.timer"             # Auto updates (manual)
+    "apt-daily-upgrade.timer"
+    "logrotate.timer"
+    "fstrim.timer"                # SSD trim (systemd lo hace en boot)
+    "motd-news.timer"             # Ubuntu motd spam
+)
+for svc in "${SERVICES_TO_DISABLE[@]}"; do
+    systemctl is-enabled "$svc" >/dev/null 2>&1 && sudo systemctl disable "$svc" 2>/dev/null || true
+    systemctl is-active "$svc" >/dev/null 2>&1 && sudo systemctl stop "$svc" 2>/dev/null || true
+done
+
+# Mask servicios que no deben iniciar nunca
+SERVICES_TO_MASK=(
+    "systemd-resolved.service"    # Usamos systemd-networkd o NetworkManager
+    "systemd-networkd-wait-online.service"
+)
+for svc in "${SERVICES_TO_MASK[@]}"; do
+    sudo systemctl mask "$svc" 2>/dev/null || true
+done
+
+# Habilitar servicios útiles
+SERVICES_TO_ENABLE=(
+    "fstrim.service"              # SSD TRIM semanal
+    "systemd-oomd.service"        # Out-of-memory killer (kernel 5.13+)
+    "zram-generator.service"      # ZRAM swap comprimido (si está instalado)
+    "earlyoom.service"            # OOM killer userspace (fallback)
+)
+for svc in "${SERVICES_TO_ENABLE[@]}"; do
+    if systemctl list-unit-files | grep -q "^$svc"; then
+        sudo systemctl enable "$svc" 2>/dev/null || true
+    fi
+done
+
+# ──────────────────────────────────────────────────────────────────────────────
+# ZRAM / SWAP COMPRIMIDO — RAM efectiva multiplicada
+# ──────────────────────────────────────────────────────────────────────────────
+if command -v zramctl >/dev/null 2>&1 || [ -f /etc/systemd/zram-generator.conf ]; then
+    echo "[+] Configurando ZRAM (swap comprimido en RAM)..."
+    sudo mkdir -p /etc/systemd
+    cat | sudo tee /etc/systemd/zram-generator.conf >/dev/null <<'ZRAMEOF'
+[zram0]
+zram-size = min(ram / 2, 4096)    # Máximo 4GB o mitad de RAM
+compression-algorithm = zstd      # Mejor ratio que lz4
+swap-priority = 100               # Prioridad alta para usar ZRAM primero
+fs-type = swap
+ZRAMEOF
+    sudo systemctl daemon-reload
+    sudo systemctl start systemd-zram-setup@zram0.service 2>/dev/null || true
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# JOURNALD — Limitar logs para ahorrar disco y I/O
+# ──────────────────────────────────────────────────────────────────────────────
+echo "[+] Configurando journald (logs limitados)..."
+sudo mkdir -p /etc/systemd/journald.conf.d
+cat | sudo tee /etc/systemd/journald.conf.d/99-winnux.conf >/dev/null <<'JOURNALEOF'
+[Journal]
+SystemMaxUse=200M
+SystemMaxFileSize=50M
+RuntimeMaxUse=100M
+RuntimeMaxFileSize=25M
+MaxRetentionSec=2week
+MaxFileSec=1week
+ForwardToSyslog=no
+ForwardToKMsg=no
+ForwardToConsole=no
+ForwardToWall=no
+Compress=yes
+SyncIntervalSec=30
+RateLimitIntervalSec=30s
+RateLimitBurst=10000
+JOURNALEOF
+sudo systemctl restart systemd-journald 2>/dev/null || true
+
+# ──────────────────────────────────────────────────────────────────────────────
+# I/O SCHEDULER — NVMe=none, SSD=mq-deadline, HDD=bfq
+# ──────────────────────────────────────────────────────────────────────────────
+echo "[+] Configurando I/O schedulers..."
+cat | sudo tee /etc/udev/rules.d/60-winnux-io-scheduler.rules >/dev/null <<'IOEOF'
+# NVMe - none (no scheduler, kernel handles directly)
+ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/scheduler}="none"
+# SSD SATA - mq-deadline (low latency)
+ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
+# HDD - bfq (fair queuing for desktop responsiveness)
+ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+# eMMC/SD - mq-deadline
+ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline"
+IOEOF
+sudo udevadm control --reload-rules && sudo udevadm trigger 2>/dev/null || true
+
+# ──────────────────────────────────────────────────────────────────────────────
+# CPU GOVERNOR DEFAULT — schedutil (kernel 5.18+) / ondemand
+# ──────────────────────────────────────────────────────────────────────────────
+echo "[+] Configurando CPU governor por defecto..."
+cat | sudo tee /etc/systemd/system/winnux-cpu-governor.service >/dev/null <<'CPUEOF'
+[Unit]
+Description=Winnux CPU Governor Optimization
+After=multi-user.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [ -f "$cpu" ] && echo "schedutil" > "$cpu" 2>/dev/null || echo "ondemand" > "$cpu" 2>/dev/null || true; done'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+CPUEOF
+sudo systemctl daemon-reload
+sudo systemctl enable winnux-cpu-governor.service 2>/dev/null || true
+sudo systemctl start winnux-cpu-governor.service 2>/dev/null || true
+
+# ──────────────────────────────────────────────────────────────────────────────
+# XFCE AUTOSTART — Desactivar servicios pesados innecesarios
+# ──────────────────────────────────────────────────────────────────────────────
+echo "[+] Optimizando autostart XFCE..."
+mkdir -p "${HOME}/.config/autostart"
+
+# Desactivar: xfce4-power-manager (usar systemd/logind), xfce4-volumed-pulse (pipewire),
+# gnome-keyring (usar kwallet/polkit), polkit-gnome (usar systemd), update-notifier
+DISABLE_AUTOSTART=(
+    "xfce4-power-manager"
+    "xfce4-volumed-pulse"
+    "gnome-keyring-daemon"
+    "polkit-gnome-authentication-agent-1"
+    "update-notifier"
+    "nm-applet"           # Ya lo ocultamos arriba
+    "blueman-applet"      # Ya lo ocultamos arriba
+    "pulseaudio"          # Usamos pipewire
+    "pulseaudio-desktop"
+    "at-spi-dbus-bus"     # Accesibilidad (solo si se necesita)
+    "orca"                # Screen reader
+    "vino-server"         # VNC server
+)
+for app in "${DISABLE_AUTOSTART[@]}"; do
+    cat > "${HOME}/.config/autostart/${app}.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=${app}
+Hidden=true
+EOF
+done
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PRELOAD / PRELINK — Carga anticipada de librerías comunes
+# ──────────────────────────────────────────────────────────────────────────────
+if command -v preload >/dev/null 2>&1; then
+    echo "[+] Configurando preload (carga anticipada)..."
+    sudo systemctl enable preload 2>/dev/null || true
+    sudo systemctl start preload 2>/dev/null || true
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# FONT CACHE — Regenerar cache de fuentes optimizado
+# ──────────────────────────────────────────────────────────────────────────────
+echo "[+] Optimizando cache de fuentes..."
+fc-cache -fr >/dev/null 2>&1 || true
+
+# ──────────────────────────────────────────────────────────────────────────────
+# GTK MODULES — Desactivar módulos innecesarios
+# ──────────────────────────────────────────────────────────────────────────────
+mkdir -p "${HOME}/.config/gtk-3.0"
+if [ ! -f "${HOME}/.config/gtk-3.0/settings.ini" ]; then
+    cat > "${HOME}/.config/gtk-3.0/settings.ini" <<'GTKEOF'
+[Settings]
+gtk-application-prefer-dark-theme=true
+gtk-theme-name=WhiteSur-Dark
+gtk-icon-theme-name=WhiteSur-dark
+gtk-font-name=Inter 10
+gtk-cursor-theme-name=WhiteSur-cursors
+gtk-cursor-theme-size=24
+gtk-toolbar-style=GTK_TOOLBAR_ICONS
+gtk-toolbar-icon-size=GTK_ICON_SIZE_SMALL_TOOLBAR
+gtk-button-images=0
+gtk-menu-images=0
+gtk-enable-event-sounds=0
+gtk-enable-input-feedback-sounds=0
+gtk-enable-animations=0
+gtk-xft-antialias=1
+gtk-xft-hinting=1
+gtk-xft-hintstyle=hintslight
+gtk-xft-rgba=rgb
+# Módulos GTK a cargar (vacío = ninguno)
+gtk-modules=
+GTKEOF
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# SWAPPINESS RUNTIME — Aplicar ahora sin reiniciar
+# ──────────────────────────────────────────────────────────────────────────────
+echo 1 | sudo tee /proc/sys/vm/swappiness >/dev/null 2>&1 || true
+echo 200 | sudo tee /proc/sys/vm/watermark_scale_factor >/dev/null 2>&1 || true
+echo 25 | sudo tee /proc/sys/vm/vfs_cache_pressure >/dev/null 2>&1 || true
+
 # vkBasalt config para CAS Sharpening (mejora nitidez en Vulkan/DXVK)
 mkdir -p "${HOME}/.config/vkBasalt"
 if [ ! -f "${HOME}/.config/vkBasalt/vkBasalt.conf" ]; then

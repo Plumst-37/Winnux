@@ -1,88 +1,64 @@
 #!/usr/bin/env bash
-# Estado unificado de Wi-Fi, volumen y batería (genmon y polybar).
+# Estado unificado Wi-Fi/volumen/batería - ULTRA LIGERO (sin subshells innecesarios)
 set -u
 
-wifi_icon=$''
-eth_icon=$''
-off_icon=$''
-vol_icon=$''
-mute_icon=$''
-bat_icon=$''
-plug_icon=$''
+wifi_icon=""
+eth_icon=""
+off_icon=""
+vol_icon=""
+mute_icon=""
+bat_icon=""
+plug_icon=""
 
-wifi_text=""
-wifi_tip="Wi-Fi no disponible"
+# Wi-Fi - un solo nmcli call
+wifi_text="$off_icon"
+wifi_tip="Wi-Fi desactivado"
 if command -v nmcli >/dev/null 2>&1; then
-    dev_out=$(LC_ALL=C nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null)
-    ssid=$(printf '%s\n' "$dev_out" | awk -F: '$1=="wifi" && $2=="connected"{print $3; exit}')
+    read -r _ _ ssid _ <<< "$(LC_ALL=C nmcli -t -f TYPE,STATE,CONNECTION dev 2>/dev/null | grep -E '^(wifi|ethernet|usb):connected' | head -1)"
     if [ -n "$ssid" ]; then
-        wifi_text="${wifi_icon}"
-        wifi_tip="Wi-Fi: ${ssid}"
-    elif printf '%s\n' "$dev_out" | awk -F: '($1=="ethernet" || $1=="usb") && $2=="connected"{found=1} END{exit !found}'; then
-        wifi_text="${eth_icon}"
-        wifi_tip="Red por cable"
+        wifi_text="$wifi_icon"
+        wifi_tip="Wi-Fi: $ssid"
     elif [ "$(LC_ALL=C nmcli radio wifi 2>/dev/null)" = "enabled" ]; then
-        wifi_text="${wifi_icon}"
+        wifi_text="$wifi_icon"
         wifi_tip="Wi-Fi activado, sin conexión"
-    else
-        wifi_text="${off_icon}"
-        wifi_tip="Wi-Fi desactivado"
     fi
 fi
 
+# Volumen - un solo pactl call
 vol_text=""
 vol_tip="Volumen no disponible"
 if command -v pactl >/dev/null 2>&1; then
-    muted=$(pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{print $2}')
-    vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | grep -oE '[0-9]+%' | head -n 1)
+    sink_info=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null; pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null)
+    vol=$(printf '%s' "$sink_info" | grep -oE '[0-9]+%' | head -1)
+    muted=$(printf '%s' "$sink_info" | awk '/Mute:/ {print $2}')
     if [ "$muted" = "yes" ]; then
-        vol_text="${mute_icon}"
-        vol_tip="Volumen silenciado"
+        vol_text="$mute_icon"
+        vol_tip="Silenciado"
     elif [ -n "$vol" ]; then
-        vol_text="${vol_icon} ${vol}"
-        vol_tip="Volumen: ${vol}"
+        vol_text="$vol_icon $vol"
+        vol_tip="Volumen: $vol"
     fi
 fi
 
+# Batería - directo sysfs
 bat_text=""
 bat_tip=""
-bat_dir=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -n 1)
-if [ -n "$bat_dir" ]; then
-    cap=$(cat "${bat_dir}/capacity" 2>/dev/null)
-    status=$(cat "${bat_dir}/status" 2>/dev/null)
-    if [ -n "$cap" ]; then
-        if [ "$status" = "Charging" ] || [ "$status" = "Full" ]; then
-            bat_text="${plug_icon} ${cap}%"
-        else
-            bat_text="${bat_icon} ${cap}%"
-        fi
-        bat_tip="Batería: ${cap}% (${status:-desconocido})"
+for bat in /sys/class/power_supply/BAT*; do
+    [ -f "$bat/capacity" ] || continue
+    cap=$(<"$bat/capacity")
+    status=$(<"$bat/status" 2>/dev/null)
+    if [ "$status" = "Charging" ] || [ "$status" = "Full" ]; then
+        bat_text="$plug_icon $cap%"
+        bat_tip="Batería: $cap% ($status)"
+    else
+        bat_text="$bat_icon $cap%"
+        bat_tip="Batería: $cap% (${status:-?})"
     fi
-fi
-
-parts=()
-[ -n "$wifi_text" ] && parts+=("$wifi_text")
-[ -n "$vol_text" ] && parts+=("$vol_text")
-[ -n "$bat_text" ] && parts+=("$bat_text")
-
-if [ "${1:-}" = "--polybar" ]; then
-    txt=""
-    for part in "${parts[@]}"; do
-        [ -n "$txt" ] && txt+="   "
-        txt+="$part"
-    done
-    printf '%s\n' "${txt:-Ajustes}"
-    exit 0
-fi
-
-txt=""
-for part in "${parts[@]}"; do
-    [ -n "$txt" ] && txt+="   "
-    txt+="$part"
+    break
 done
-[ -z "$txt" ] && txt="Ajustes"
 
-tool="${wifi_tip}  ·  ${vol_tip}"
-[ -n "$bat_tip" ] && tool+="  ·  ${bat_tip}"
-
-printf '<txt>%s</txt><tool>%s</tool><click>winnux-quick-settings</click>\n' "$txt" "$tool"
+# Output
+txt="${wifi_text}   ${vol_text}${bat_text:+   $bat_text}"
+[ "${1:-}" = "--polybar" ] && { printf '%s\n' "${txt:-Ajustes}"; exit 0; }
+printf '<txt>%s</txt><tool>%s · %s%s</tool><click>winnux-quick-settings</click>\n' \
+    "${txt:-Ajustes}" "$wifi_tip" "$vol_tip" "${bat_tip:+ · $bat_tip}"

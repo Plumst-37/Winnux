@@ -5,9 +5,10 @@
     <property name="IconThemeName" type="string" value="WhiteSur-dark"/>
     <property name="DoubleClickTime" type="int" value="400"/>
     <property name="CursorThemeName" type="string" value="WhiteSur-cursors"/>
+    <property name="CursorThemeSize" type="int" value="24"/>
   </property>
   <property name="Xft" type="empty">
-    <property name="DPI" type="int" value="-1"/>
+    <property name="DPI" type="int" value="96"/>
     <property name="Antialias" type="int" value="1"/>
     <property name="Hinting" type="int" value="1"/>
     <property name="HintStyle" type="string" value="hintslight"/>
@@ -17,6 +18,11 @@
     <property name="FontName" type="string" value="Inter 10"/>
     <property name="DecorationLayout" type="string" value="menu:minimize,maximize,close"/>
     <property name="ButtonImages" type="bool" value="false"/>
-    <property name="MenuImages" type="bool" value="true"/>
+    <property name="MenuImages" type="bool" value="false"/>
+    <property name="EnableAnimations" type="bool" value="false"/>
+    <property name="EnableEventSounds" type="bool" value="false"/>
+    <property name="EnableInputFeedbackSounds" type="bool" value="false"/>
+    <property name="ColorPalette" type="string" value=""/>
+    <property name="IconSizes" type="string" value="gtk-menu=16,16:gtk-button=16,16:gtk-small-toolbar=16,16:gtk-large-toolbar=16,16:gtk-dnd=16,16:gtk-dialog=16,16"/>
   </property>
 </channel>
