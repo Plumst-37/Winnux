@@ -1,23 +1,187 @@
-#!/usr/bin/env bash
-# Guía rápida de atajos (Teclado y Ratón) para Winnux
-CONFIG_DIR="${HOME}/.config/winnux"
+#!/usr/bin/env python3
+"""Ventana profesional de Ayuda, Atajos y Créditos de Winnux (GTK3 + WhiteSur)."""
+import gi
 
-cat <<'EOF' | rofi -dmenu -i -p "⌨️  Atajos de Winnux (Teclado y Ratón)" -theme "${CONFIG_DIR}/rofi/spotlight.rasi" >/dev/null
-Tecla Windows (tocar)       →  Inicio (ver todas las apps)
-Super + Espacio / Alt+Esp   →  Spotlight (buscar apps, ventanas, comandos)
-Super + Tab                 →  Cambiar entre ventanas abiertas
-Super + E                   →  Archivos (Nemo)
-Super + Enter               →  Terminal
-Super + X                   →  Centro de Control (Wi-Fi, BT, Avión, Tema)
-Super + Alt + S             →  Captura de pantalla por área (portapapeles)
-Super + C                   →  Centrar ventana al 76%
-Super + Flecha Izq / Der    →  Acoplar ventana a mitad de pantalla
-Super + Arriba / Abajo      →  Maximizar / Restaurar ventana
-Super + M / H / Q           →  Maximizar / Minimizar / Cerrar ventana
-Super + 1..4                →  Cambiar de escritorio virtual
-Super + L / Super + Esc     →  Bloquear pantalla / Menú de apagado
-Ratón: Clic en el reloj     →  Abrir calendario
-Ratón: Clic en             →  Ajustar el volumen
-Ratón: Clic en  /  →  Redes Wi-Fi / Centro de Acción
-Ratón: Ir al borde inferior  →  Mostrar dock
-EOF
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+
+GUIDE_ITEMS = [
+    ("Dock estilo macOS (abajo)",
+     "Pasa el mouse por las apps para ver el zoom y los puntos blancos debajo de las apps abiertas. Arrastra el mouse al borde inferior para mostrarlo cuando una ventana lo cubra."),
+    ("Apps de Windows (.exe, .msi, .bat, .lnk)",
+     "Haz doble clic en cualquier ejecutable o instalador de Windows desde Archivos para abrirlo con el lanzador integrado de Winnux (Wine/Proton)."),
+    ("Tienda y paquetes Linux (.deb / .flatpak)",
+     "Usa la app Software (GNOME Software) para buscar e instalar apps, o haz doble clic en cualquier archivo .deb (GDebi) o .flatpak."),
+    ("Audio PC / HDMI / Bluetooth",
+     "Ejecuta winnux-audio o abre Configuración → Sonido para cambiar la salida entre Altavoces (PC), HDMI / DisplayPort o Bluetooth al instante."),
+    ("Pantallas y doble monitor",
+     "Al conectar o desconectar un monitor HDMI se ajusta automáticamente. Usa Extender Pantallas (winnux-displays) para moverlas manualmente o cambiar resolución/Hz."),
+    ("Modo Oscuro y Claro",
+     "Ejecuta 'winnux-theme dark' o 'winnux-theme light' para alternar todo el entorno WhiteSur, iconos, cursor y ventanas."),
+]
+
+SHORTCUT_ITEMS = [
+    ("Tecla Super (Windows)", "Abrir Vista de Actividades y buscador de apps"),
+    ("Super + A", "Mostrar cuadrícula completa de aplicaciones"),
+    ("Super + Tab / Alt + Tab", "Cambiar entre ventanas abiertas"),
+    ("Super + Flecha Izq / Der", "Acoplar ventana a la mitad izquierda o derecha"),
+    ("Super + Flecha Arriba / Abajo", "Maximizar o restaurar ventana"),
+    ("Super + Q / Alt + F4", "Cerrar ventana actual"),
+    ("Super + L", "Bloquear pantalla"),
+    ("Super + RePág / AvPág", "Cambiar de escritorio virtual"),
+    ("Clic en el Pingüino (arriba izq.)", "Menú del sistema (Ajustes, Software, Terminal, Apagar)"),
+    ("Mouse al borde inferior", "Mostrar u ocultar el dock animado"),
+]
+
+CREDITS_ITEMS = [
+    ("WhiteSur GTK Theme, Icon Theme & Wallpapers",
+     "vinceliuice — Tema GTK2/3/4, libadwaita, iconos y fondos estilo macOS",
+     "https://github.com/vinceliuice/WhiteSur-gtk-theme"),
+    ("Dash2Dock Animated",
+     "icedman — Dock inferior animado con zoom al pasar el mouse, rebote e indicadores",
+     "https://extensions.gnome.org/extension/4994/dash2dock-lite/"),
+    ("Blur my Shell",
+     "aunetx — Desenfoque translúcido en barra superior, dock y vista general",
+     "https://extensions.gnome.org/extension/3193/blur-my-shell/"),
+    ("Compiz Alike Magic Lamp Effect & Compiz Windows Effect",
+     "hermes83 — Animación Genie al minimizar y física elástica de ventanas",
+     "https://extensions.gnome.org/extension/3740/compiz-alike-magic-lamp-effect/"),
+    ("Burn My Windows",
+     "schneegans — Animación Glide suave al abrir y cerrar ventanas",
+     "https://extensions.gnome.org/extension/4679/burn-my-windows/"),
+    ("Just Perfection",
+     "just-perfection — Personalización fina de barra superior y transiciones de GNOME",
+     "https://extensions.gnome.org/extension/3843/just-perfection/"),
+    ("Logo Menu",
+     "Aryan Kaushik — Botón de menú Linux (Tux) en la esquina superior izquierda",
+     "https://extensions.gnome.org/extension/4451/logo-menu/"),
+    ("Base del sistema y compatibilidad",
+     "Debian GNU/Linux 13, GNOME Shell 48, PipeWire, Wine/Proton, GDebi y Flatpak",
+     "https://www.debian.org"),
+]
+
+
+class HelpWindow(Gtk.Window):
+    def __init__(self) -> None:
+        super().__init__(title="Ayuda y Créditos — Winnux")
+        self.set_default_size(680, 520)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        css = b"""
+        .card {
+            background-color: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 12px;
+            padding: 12px 14px;
+        }
+        .item-title {
+            font-weight: 700;
+            font-size: 13.5px;
+        }
+        .item-desc {
+            opacity: 0.82;
+            font-size: 12.5px;
+        }
+        .key-pill {
+            background-color: rgba(59, 130, 246, 0.22);
+            border: 1px solid rgba(96, 165, 250, 0.45);
+            border-radius: 8px;
+            padding: 4px 10px;
+            font-weight: 700;
+            font-size: 12px;
+        }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("Ayuda y Créditos")
+        hb.set_subtitle("Winnux + WhiteSur macOS")
+        self.set_titlebar(hb)
+
+        stack = Gtk.Stack()
+        stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        stack.set_transition_duration(220)
+
+        switcher = Gtk.StackSwitcher()
+        switcher.set_stack(stack)
+        hb.set_custom_title(switcher)
+
+        stack.add_titled(self.build_guide(), "guide", "Ayuda")
+        stack.add_titled(self.build_shortcuts(), "shortcuts", "Atajos")
+        stack.add_titled(self.build_credits(), "credits", "Créditos")
+
+        self.add(stack)
+        self.connect("key-press-event", lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else None)
+        self.connect("destroy", lambda *_: Gtk.main_quit())
+        self.show_all()
+
+    def make_scroll_box(self) -> tuple[Gtk.ScrolledWindow, Gtk.Box]:
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_start(18)
+        box.set_margin_end(18)
+        box.set_margin_top(16)
+        box.set_margin_bottom(16)
+        sw.add(box)
+        return sw, box
+
+    def build_guide(self) -> Gtk.Widget:
+        sw, box = self.make_scroll_box()
+        for title, desc in GUIDE_ITEMS:
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            card.get_style_context().add_class("card")
+            t = Gtk.Label(label=title, xalign=0)
+            t.get_style_context().add_class("item-title")
+            d = Gtk.Label(label=desc, xalign=0)
+            d.set_line_wrap(True)
+            d.get_style_context().add_class("item-desc")
+            card.pack_start(t, False, False, 0)
+            card.pack_start(d, False, False, 0)
+            box.pack_start(card, False, False, 0)
+        return sw
+
+    def build_shortcuts(self) -> Gtk.Widget:
+        sw, box = self.make_scroll_box()
+        for keys, desc in SHORTCUT_ITEMS:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            row.get_style_context().add_class("card")
+            k = Gtk.Label(label=keys)
+            k.get_style_context().add_class("key-pill")
+            d = Gtk.Label(label=desc, xalign=0)
+            d.set_line_wrap(True)
+            d.get_style_context().add_class("item-desc")
+            row.pack_start(k, False, False, 0)
+            row.pack_start(d, True, True, 0)
+            box.pack_start(row, False, False, 0)
+        return sw
+
+    def build_credits(self) -> Gtk.Widget:
+        sw, box = self.make_scroll_box()
+        for name, desc, url in CREDITS_ITEMS:
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            card.get_style_context().add_class("card")
+            t = Gtk.Label(label=name, xalign=0)
+            t.get_style_context().add_class("item-title")
+            d = Gtk.Label(label=desc, xalign=0)
+            d.set_line_wrap(True)
+            d.get_style_context().add_class("item-desc")
+            lnk = Gtk.LinkButton.new_with_label(url, url)
+            lnk.set_halign(Gtk.Align.START)
+            card.pack_start(t, False, False, 0)
+            card.pack_start(d, False, False, 0)
+            card.pack_start(lnk, False, False, 0)
+            box.pack_start(card, False, False, 0)
+        return sw
+
+
+if __name__ == "__main__":
+    HelpWindow()
+    Gtk.main()

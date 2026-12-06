@@ -60,6 +60,12 @@ apply_theme() {
         gsettings set org.gnome.desktop.interface color-scheme "$([ "$target" = "dark" ] && echo "prefer-dark" || echo "default")" 2>/dev/null || true
         gsettings set org.gnome.shell.extensions.user-theme name "$GTK_THEME" 2>/dev/null || true
     fi
+    LM_SCH="${HOME}/.local/share/gnome-shell/extensions/logomenu@aryan_k/schemas"
+    if [ -d "$LM_SCH" ]; then
+        TUX_SUB=$([ "$target" = "dark" ] && echo "activities" || echo "activities-black")
+        TUX_ICON="/home/plumst/Documentos/Win/WhiteSur-gtk-theme/src/assets/gnome-shell/${TUX_SUB}/activities-tux.svg"
+        [ -f "$TUX_ICON" ] && gsettings --schemadir "$LM_SCH" set org.gnome.shell.extensions.logo-menu custom-icon-path "$TUX_ICON" 2>/dev/null || true
+    fi
 
     for ini in "${HOME}/.config/gtk-3.0/settings.ini" "${HOME}/.config/gtk-4.0/settings.ini"; do
         if [ -f "$ini" ]; then
