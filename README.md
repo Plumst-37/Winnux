@@ -7,7 +7,7 @@
 <br/><br/>
 
 [![Web Oficial](https://img.shields.io/badge/Web%20Oficial-plumst--37.github.io%2FWinnux-38BDF8?style=for-the-badge)](https://plumst-37.github.io/Winnux/)
-[![Desktop](https://img.shields.io/badge/XFCE%204.20-Polybar%20%2B%20Plank-6366F1?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
+[![Desktop](https://img.shields.io/badge/GNOME%2048-WhiteSur%20macOS-6366F1?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
 [![Windows Apps](https://img.shields.io/badge/.EXE%20%2F%20.MSI-DXVK%20%2B%20VKD3D-10B981?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Plumst-37/Winnux)
 [![License](https://img.shields.io/badge/GPLv3-Open%20Source-0EA5E9?style=for-the-badge)](LICENSE)
 
@@ -53,6 +53,10 @@ git clone https://github.com/Plumst-37/Winnux.git Winnux && cd Winnux && ./insta
 
 ## 🏗️ Cómo Funciona
 
+Al abrir por primera vez el ejecutable de un juego reconocido, Winnux elige el perfil de Windows, el motor gráfico y la preferencia de GPU, guarda los ajustes y continúa el inicio. Para cambiar una elección, abre **Configuración de Winnux → Apps de Windows → Elegir archivo**.
+
+Desde **Inicio → Programas de Windows** puedes abrir un instalador EXE o MSI, volver a un programa registrado o usar los accesos que un instalador cree en el menú Inicio de Wine. Para abrir documentos locales, selecciona uno o varios en el explorador y elige **Abrir con → Programas de Windows**. Selecciona el EXE que acepta ese formato. Winnux convierte las rutas al formato del prefijo de Wine.
+
 ```mermaid
 flowchart LR
     A["Doble clic .EXE / .MSI"] --> B["winnux-win-run"]
@@ -66,6 +70,8 @@ flowchart LR
 ---
 
 ## 📊 Rendimiento Real (FPS y Frametimes)
+
+El perfil Juego solicita un máximo de 110 FPS. También puedes elegir un límite inferior por juego. La comparación de DXVK y WineD3D usa ese mismo límite. Cuando los promedios difieren hasta un 5 %, Winnux prefiere el motor con menor tiempo de fotograma p99 para reducir los tirones. En WineD3D y Direct3D 12 el limitador requiere MangoHud.
 
 ### Escena 3D Direct3D 11 (`UNIGINE Heaven 4.0`)
 
@@ -120,6 +126,27 @@ python3 tools/winnux-frametimes.py --compare-windows linux.csv windows.csv
 | `Ctrl + Shift + Esc` | Administrador de tareas |
 | `Win + Shift + S` | Captura de pantalla por área |
 | `Win + L` | Bloquear pantalla |
+
+---
+
+## 🙌 Créditos y Proyectos Open Source
+
+Winnux integra y agradece a los siguientes proyectos de código abierto:
+
+| Proyecto | Autor / Comunidad | Uso en Winnux |
+| :--- | :--- | :--- |
+| [**WhiteSur GTK Theme**](https://github.com/vinceliuice/WhiteSur-gtk-theme) | **vinceliuice** | Tema GTK2/3/4, `libadwaita`, XFWM4, Flatpak y estética macOS |
+| [**WhiteSur Icon Theme**](https://github.com/vinceliuice/WhiteSur-icon-theme) | **vinceliuice** | Paquete completo de iconos y cursores |
+| [**WhiteSur Wallpapers**](https://github.com/vinceliuice/WhiteSur-wallpapers) | **vinceliuice** | Fondos oficiales claro y oscuro |
+| [**Dash2Dock Animated**](https://extensions.gnome.org/extension/4994/dash2dock-lite/) | **icedman** | Dock inferior animado con zoom al pasar el mouse, rebote e indicadores |
+| [**Blur my Shell**](https://extensions.gnome.org/extension/3193/blur-my-shell/) | **aunetx** | Desenfoque translúcido en barra superior, dock y vista general |
+| [**Compiz Alike Magic Lamp Effect**](https://extensions.gnome.org/extension/3740/compiz-alike-magic-lamp-effect/) | **hermes83** | Animación tipo Genie al minimizar y restaurar ventanas |
+| [**Compiz Windows Effect**](https://extensions.gnome.org/extension/3210/compiz-windows-effect/) | **hermes83** | Física elástica suave al mover y redimensionar ventanas |
+| [**Burn My Windows**](https://extensions.gnome.org/extension/4679/burn-my-windows/) | **schneegans** | Transición Glide al abrir y cerrar ventanas |
+| [**Just Perfection**](https://extensions.gnome.org/extension/3843/just-perfection/) | **just-perfection** | Personalización fina de barra superior y animaciones de GNOME |
+| [**Logo Menu**](https://extensions.gnome.org/extension/4451/logo-menu/) | **Aryan Kaushik** | Botón de menú Linux (Tux) en la esquina superior izquierda |
+| **Wine · DXVK · VKD3D-Proton · GameMode** | **WineHQ / Feral / Valve** | Ejecución y aceleración DirectX para apps y juegos `.exe`/`.msi` |
+| **GNOME 48 · PipeWire · GDebi · Flatpak** | **GNOME / Debian / Freedesktop** | Base de escritorio, audio, tienda de software e instaladores |
 
 ---
 
