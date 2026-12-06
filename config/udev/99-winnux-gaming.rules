@@ -1,21 +1,24 @@
-# Winnux — Udev rules para gaming (GPU, input, render nodes)
+# Winnux — Udev rules para gaming (GPU, input, render nodes, VR, audio)
 # Copiar a /etc/udev/rules.d/99-winnux-gaming.rules y recargar: sudo udevadm control --reload-rules && sudo udevadm trigger
 
 # ──────────────────────────────────────────────────────────────────────────────
 # RENDER NODES — Acceso a /dev/dri/renderD* para Vulkan/DXVK/GameMode sin sudo
 # ──────────────────────────────────────────────────────────────────────────────
 KERNEL=="renderD*", GROUP="render", MODE="0666"
+KERNEL=="card*", GROUP="render", MODE="0666"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # KVM — Para máquinas virtuales (QEMU/KVM) si se usa
 # ──────────────────────────────────────────────────────────────────────────────
 KERNEL=="kvm", GROUP="kvm", MODE="0660"
+KERNEL=="vhost-vsock", GROUP="kvm", MODE="0660"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # INPUT — Permisos para mandos/gamepads (Steam, DS4, Xbox, genéricos)
 # ──────────────────────────────────────────────────────────────────────────────
 SUBSYSTEM=="input", KERNEL=="event*", GROUP="input", MODE="0660"
 SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="mice", GROUP="input", MODE="0660"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # HIDRAW — Para mandos Bluetooth/USB que usan hidraw
@@ -23,16 +26,58 @@ SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"
 SUBSYSTEM=="hidraw", GROUP="input", MODE="0660"
 
 # ──────────────────────────────────────────────────────────────────────────────
-# USB — Dispositivos gaming comunes (Logitech, Razer, etc.)
+# USB — Dispositivos gaming comunes (Logitech, Razer, Sony, Microsoft, Valve, etc.)
 # ──────────────────────────────────────────────────────────────────────────────
 SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", GROUP="input", MODE="0660"  # Logitech
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1532", GROUP="input", MODE="0660"  # Razer
-SUBSYSTEM=="usb", ATTRS{idVendor}=="054c", GROUP="input", MODE="0660"  # Sony (DS4/DS5)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="054c", GROUP="input", MODE="0660"  # Sony (DS4/DS5/PSVR)
 SUBSYSTEM=="usb", ATTRS{idVendor}=="045e", GROUP="input", MODE="0660"  # Microsoft (Xbox)
 SUBSYSTEM=="usb", ATTRS{idVendor}=="0e6f", GROUP="input", MODE="0660"  # Logic3 / genéricos
 SUBSYSTEM=="usb", ATTRS{idVendor}=="28de", GROUP="input", MODE="0660"  # Valve (Steam Deck/Controller)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0f0d", GROUP="input", MODE="0660"  # Hori
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0eb8", GROUP="input", MODE="0660"  # 8BitDo
+SUBSYSTEM=="usb", ATTRS{idVendor}=="24c6", GROUP="input", MODE="0660"  # PowerA
+SUBSYSTEM=="usb", ATTRS{idVendor}=="20d6", GROUP="input", MODE="0660"  # GameSir
+SUBSYSTEM=="usb", ATTRS{idVendor}=="057e", GROUP="input", MODE="0660"  # Nintendo (Pro Controller)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0955", GROUP="input", MODE="0660"  # NVIDIA (Shield)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1038", GROUP="input", MODE="0660"  # SteelSeries
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1e7d", GROUP="input", MODE="0660"  # ROCCAT
+SUBSYSTEM=="usb", ATTRS{idVendor}=="258a", GROUP="input", MODE="0660"  # SONY (PS5 DualSense)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0d8c", GROUP="input", MODE="0660"  # C-Media (audio gaming headsets)
 
 # ──────────────────────────────────────────────────────────────────────────────
-# THROTTLING — Desactivar CPU throttling para procesos de juegos (opcional)
+# VR / HMD — Headsets VR (Valve Index, HTC Vive, Oculus, etc.)
 # ──────────────────────────────────────────────────────────────────────────────
-# SUBSYSTEM=="cpu", KERNEL=="cpu[0-9]*", ATTR{power/energy_perf_bias}=="performance"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="28de", ATTRS{idProduct}=="2022", GROUP="render", MODE="0666"  # Valve Index HMD
+SUBSYSTEM=="usb", ATTRS{idVendor}=="28de", ATTRS{idProduct}=="2040", GROUP="render", MODE="0666"  # Valve Index Controllers
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bb4", GROUP="render", MODE="0666"  # HTC Vive
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2833", GROUP="render", MODE="0666"  # Oculus
+
+# ──────────────────────────────────────────────────────────────────────────────
+# AUDIO — Low latency audio (pipewire/pulseaudio realtime)
+# ──────────────────────────────────────────────────────────────────────────────
+SUBSYSTEM=="sound", GROUP="audio", MODE="0660"
+KERNEL=="controlC*", GROUP="audio", MODE="0660"
+KERNEL=="hwC*", GROUP="audio", MODE="0660"
+KERNEL=="midi*", GROUP="audio", MODE="0660"
+KERNEL=="pcmC*", GROUP="audio", MODE="0660"
+KERNEL=="seq", GROUP="audio", MODE="0660"
+KERNEL=="timer", GROUP="audio", MODE="0660"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# THROTTLING — Desactivar CPU throttling para procesos de juegos (via cgroups)
+# ──────────────────────────────────────────────────────────────────────────────
+# Usar systemd/cgroups en su lugar: systemd-run --scope -p CPUQuota=200% ...
+
+# ──────────────────────────────────────────────────────────────────────────────
+# BLOCK DEVICES — Prioridad I/O para discos de juegos (NVMe/SSD)
+# ──────────────────────────────────────────────────────────────────────────────
+ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/scheduler}="none"
+ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/scheduler}="mq-deadline"
+ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# GPU COMPUTE — Permisos para OpenCL/CUDA compute (render group)
+# ──────────────────────────────────────────────────────────────────────────────
+SUBSYSTEM=="misc", KERNEL=="kfd", GROUP="render", MODE="0666"  # AMD HSA/KFD
+SUBSYSTEM=="misc", KERNEL=="ion", GROUP="render", MODE="0660"   # Android/Ion

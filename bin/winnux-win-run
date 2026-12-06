@@ -33,18 +33,20 @@ dxvk_source() {
 setup_fsr_env() {
     local mode="$1"
     case "$mode" in
-        1) export DXVK_FSR_MODE=1 ;;  # Calidad
-        2) export DXVK_FSR_MODE=2 ;;  # Balanceado
-        3) export DXVK_FSR_MODE=3 ;;  # Rendimiento
-        4) export DXVK_FSR_MODE=4 ;;  # Ultra rendimiento
+        1) export DXVK_FSR_MODE=1 ;;  # Calidad (1.3x)
+        2) export DXVK_FSR_MODE=2 ;;  # Balanceado (1.5x)
+        3) export DXVK_FSR_MODE=3 ;;  # Rendimiento (1.7x)
+        4) export DXVK_FSR_MODE=4 ;;  # Ultra rendimiento (2.0x)
         *) unset DXVK_FSR_MODE ;;
     esac
-    # Habilitar FSR en DXVK
+    # Habilitar FSR en DXVK + FSR 2.x si disponible
     export DXVK_ENABLE_FSR=1
+    export WINE_FULLSCREEN_FSR=1
+    export WINE_FULLSCREEN_FSR_STRENGTH=0  # 0=auto, controlado por DXVK_FSR_MODE
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
-# CAS (Contrast Adaptive Sharpening) — Nitidez sin costo via vkBasalt/DXVK
+# CAS (Contrast Adaptive Sharpening) — Nitidez sin costo via DXVK/vkBasalt
 # ──────────────────────────────────────────────────────────────────────────────
 setup_cas_env() {
     local strength="${1:-0.4}"  # 0.0-1.0, default 0.4
@@ -53,6 +55,7 @@ setup_cas_env() {
     export ENABLE_VKBASALT=1
     export VKBASALT_CAS_SHARPNESS="$strength"
     export VKBASALT_FFX_CAS=1
+    export VKBASALT_FFX_CAS_SHARPNESS="$strength"
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -90,17 +93,33 @@ setup_thermal_management() {
             # Máximo FPS, temperatura controlada por hardware
             export DXVK_FRAME_RATE=0
             export MANGOHUD_FPS_LIMIT=0
+            # CPU max performance
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "performance" > "$cpu" 2>/dev/null || true
+            done
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && cat "$cpu" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
             ;;
         balanced)
             # 110 FPS cap, buen equilibrio temp/rendimiento
             export DXVK_FRAME_RATE=110
             export MANGOHUD_FPS_LIMIT=110
+            # CPU schedutil (kernel 5.18+) o ondemand
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "schedutil" > "$cpu" 2>/dev/null || echo "ondemand" > "$cpu" 2>/dev/null || true
+            done
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 90 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
             ;;
         cool)
             # 60 FPS cap, prioridad temperatura baja
             export DXVK_FRAME_RATE=60
             export MANGOHUD_FPS_LIMIT=60
-            # Reducir governor a powersave en CPUs que lo soporten
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "powersave" > "$cpu" 2>/dev/null || true
+            done
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
                 [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 80 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
             done
@@ -109,43 +128,72 @@ setup_thermal_management() {
             # 30-45 FPS, mínimo ruido ventiladores
             export DXVK_FRAME_RATE=45
             export MANGOHUD_FPS_LIMIT=45
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "powersave" > "$cpu" 2>/dev/null || true
+            done
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
                 [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 60 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
             done
             ;;
         competitive)
-            # Competitivo: latencia mínima, Reflex, 144+ FPS, sin límite
+            # Competitivo: latencia MÍNIMA, Reflex, 144+ FPS, sin límite
             export DXVK_FRAME_RATE=0
             export MANGOHUD_FPS_LIMIT=0
             export DXVK_LATENCY=1
-            export RADV_PERFTEST="${RADV_PERFTEST},rt,samplerinfo"
+            export RADV_PERFTEST="${RADV_PERFTEST:-nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt},dcc,fmask"
             export __GL_THREADED_OPTIMIZATIONS=1
             export __GL_SYNC_TO_VBLANK=0
-            export VKD3D_CONFIG="dxr11,multi_queue"
+            export __GL_MaxFramesAllowed=1
+            export __GL_YIELD=NOTHING
+            export VKD3D_CONFIG="dxr11,multi_queue,no_synchronization=1,upload_hvv=1,defer_create_heaps=1"
             export WINE_FULLSCREEN_FSR=1
             export WINE_FULLSCREEN_FSR_STRENGTH=0
-            # CPU governor performance forzado
+            export DXVK_ASYNC=1
+            export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;"
+            # CPU governor performance forzado + max freq
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
                 [ -f "$cpu" ] && echo "performance" > "$cpu" 2>/dev/null || true
             done
-            # GPU maximum performance
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && cat "$cpu" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            # CPU energy_performance_preference = performance
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "performance" > "$policy" 2>/dev/null || true
+            done
+            # GPU maximum performance (AMD/Intel)
             if [ -d /sys/class/drm/card0/device/power_dpm_force_performance_level ]; then
                 echo "high" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true
+            fi
+            # NVIDIA power mizer max performance
+            if command -v nvidia-smi >/dev/null 2>&1; then
+                nvidia-smi -pl $(nvidia-smi -q -d POWER | grep "Max Power Limit" | awk '{print $5}') 2>/dev/null || true
+            fi
+            # Disable CPU mitigations para latencia (requiere root, solo log)
+            if [ -f /sys/module/kernel/parameters/mitigations ]; then
+                echo "off" > /sys/module/kernel/parameters/mitigations 2>/dev/null || true
             fi
             ;;
     esac
 
-    # Habilitar AMD/Intel P-State power management si disponible
+    # AMD/Intel P-State power management
     if [ -d /sys/devices/system/cpu/cpufreq/policy0 ]; then
-        echo "balance_performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true
+        case "$profile" in
+            competitive|performance) echo "performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
+            balanced) echo "balance_performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
+            cool|silent) echo "balance_power" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
+        esac
     fi
 
-    # GPU power profiles (requiere root, solo log)
+    # GPU power profiles
     if command -v radeontop >/dev/null 2>&1; then
         printf 'AMD GPU: power profile disponible via radeontop\n' >> "$LOG_FILE"
     fi
     if [ -d /sys/class/drm/card0/device/power_dpm_force_performance_level ]; then
-        echo "auto" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true
+        case "$profile" in
+            competitive|performance) echo "high" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true ;;
+            *) echo "auto" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true ;;
+        esac
     fi
 }
 
@@ -185,47 +233,48 @@ detect_thermal_profile() {
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Wine optimizations per game type
+# Wine optimizations per game type - ULTRA AGGRESSIVE
 # ──────────────────────────────────────────────────────────────────────────────
 setup_wine_environment() {
     local renderer="$1"
     local game_type="$2"  # dx9 | dx11 | dx12 | vulkan | opengl | unknown
 
-    # Common Wine optimizations
+    # Common Wine optimizations - MÁXIMO RENDIMIENTO
     export WINE_CPU_TOPOLOGY="$(nproc):$(nproc):1:1"
     export WINE_LARGE_ADDRESS_AWARE=1
     export WINEDEBUG="${WINEDEBUG:--all,err+all}"
     export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d;mscoree,mshtml=d}"
+    # JIT para .NET
+    export COMPlus_TieredCompilation=1
+    export COMPlus_ReadyToRun=0
+    # Heap allocations
+    export WINE_HEAP_DELAY_FREE=1
 
-    # DXVK specific
+    # DXVK specific - AGRESIVO
     if [ "$renderer" = "dxvk" ]; then
-        # Pipeline cache persistente
         export DXVK_STATE_CACHE=1
-        export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableStateCache=1;"
-
-        # Async compute para mejor utilización GPU
+        export DXVK_STATE_CACHE_RESET=0
         export DXVK_ASYNC=1
-
-        # Reducir stutter compilación shaders
-        export DXVK_CONFIG="${DXVK_CONFIG}dxvk.numCompilerThreads=$(nproc);"
+        export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableStateCache=1;dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;dxvk.numCompilerThreads=$(nproc);dxvk.maxPipelineCount=2048;"
 
         case "$game_type" in
             dx9)
-                # DX9 games: optimizaciones específicas
-                export DXVK_CONFIG="${DXVK_CONFIG}d3d9.clampNegativeLodBias=1;d3d9.samplerAnisotropy=8;"
+                export DXVK_CONFIG="${DXVK_CONFIG}d3d9.clampNegativeLodBias=1;d3d9.samplerAnisotropy=16;d3d9.floatEmulation=Fast;d3d9.invariantPosition=1;"
                 ;;
             dx11)
-                # DX11 games: mejor pipeline
-                export DXVK_CONFIG="${DXVK_CONFIG}d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;"
+                export DXVK_CONFIG="${DXVK_CONFIG}d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;d3d11.checkResourceBounds=0;d3d11.allowCommandBufferReordering=1;d3d11.dynamicBufferAllocation=1;d3d11.fastQueryClear=1;d3d11.deferredContexts=1;d3d11.samplerAnisotropy=16;d3d11.floatEmulation=Fast;d3d11.invariantPosition=1;d3d11.maxTessellationFactor=64;"
                 ;;
             dx12)
-                # DX12 via VKD3D
-                export VKD3D_CONFIG="${VKD3D_CONFIG:-}multi_queue=1,dxr=1,upload_hvv=1;"
+                export VKD3D_CONFIG="${VKD3D_CONFIG:-}multi_queue=1,dxr=1,raytracing=1,upload_hvv=1,defer_create_heaps=1,no_synchronization=1;"
+                export VKD3D_SHADER_MODEL=6_6
+                export VKD3D_SHADER_VALIDATION=0
+                export VKD3D_SAMPLER_FEEDBACK=1
+                export VKD3D_FEATURE_LEVEL=12_2
                 ;;
         esac
     fi
 
-    # WineD3D (OpenGL) optimizations
+    # WineD3D (OpenGL) optimizations - MESA THREADED
     if [ "$renderer" = "wined3d" ] || [ "$renderer" = "wined3d-dxvk" ]; then
         export __GL_THREADED_OPTIMIZATIONS=1
         export __GL_SYNC_TO_VBLANK=0
@@ -233,7 +282,12 @@ setup_wine_environment() {
         export MESA_GL_THREAD=true
         export MESA_GLSL_CACHE_DISABLE=false
         export MESA_SHADER_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/mesa_shader_cache"
+        export MESA_DISK_CACHE_SINGLE_FILE=1
+        export MESA_DISK_CACHE_DATABASE=1
         mkdir -p "$MESA_SHADER_CACHE_DIR" 2>/dev/null || true
+        # RadeonSI optimizations
+        export RADEON_DEBUG="${RADEON_DEBUG:-nodcc}"  # Will be overridden by setup_rendering_env for AMD
+        export R600_DEBUG="${R600_DEBUG:-nodcc}"
     fi
 
     # Vulkan native apps
@@ -243,93 +297,124 @@ setup_wine_environment() {
         export MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1
     fi
 
-    # Latencia input / frame pacing
+    # Latencia input / frame pacing - ULTRA LOW
     export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
     export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
     export vblank_mode=0
     export __GL_SYNC_TO_VBLANK=0
+    export __GL_THREADED_OPTIMIZATIONS=1
+    export __GL_MaxFramesAllowed=1
+    export __GL_YIELD=NOTHING
 
     # Memory allocators
     export MESA_VK_ALLOCATOR=1
+    export AMD_VULKAN_ICD=radv
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Vulkan/Mesa/DXVK/VKD3D Optimizaciones de renderizado y latencia
+# Vulkan/Mesa/DXVK/VKD3D Optimizaciones de renderizado y latencia - PRO
 # ──────────────────────────────────────────────────────────────────────────────
 setup_rendering_env() {
     local renderer="$1"  # dxvk | wine-d3d12 | wined3d
     local gpu_vendor="$2"  # amd | nvidia | intel | unknown
 
-    # ─── General Vulkan / DXVK / VKD3D ───
-    # Reducir latencia de presentación
+    # ─── General Vulkan / DXVK / VKD3D - LATENCIA MÍNIMA ───
     export DXVK_FRAME_RATE=0
     export VKD3D_FRAME_RATE=0
-    # Habilitar async compute (mejor uso de GPU)
+    # Async compute: usa compute queues para overlap graphics+compute
     export DXVK_ASYNC=1
-    export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}no_synchronization=1"
-    # Pipeline cache más agresivo
+    # No synchronization entre submit y present = menor latencia
+    export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}no_synchronization=1,multi_queue=1,dxr=1,raytracing=1,upload_hvv=1"
+    # Pipeline cache agresivo
     export DXVK_STATE_CACHE=1
+    export DXVK_STATE_CACHE_RESET=0  # Nunca resetear cache
     export VKD3D_SHADER_MODEL=6_6
-    # Desactivar validación Vulkan (overhead)
+    export VKD3D_SHADER_VALIDATION=0  # Sin validación runtime
+    export VKD3D_SAMPLER_FEEDBACK=1   # Mejor texture streaming
+    # Desactivar validación Vulkan
     export VK_INSTANCE_LAYERS=""
     export VK_LAYER_PATH=""
 
-    # ─── AMD (RADV/RDNA) ───
+    # ─── AMD (RADV/RDNA) - RDNA2/3 OPTIMIZADO ───
     if [ "$gpu_vendor" = "amd" ] || [ "$gpu_vendor" = "unknown" ]; then
-        # RADV_PERFTEST: optimizaciones clave para gaming
-        export RADV_PERFTEST="${RADV_PERFTEST:-nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt}"
-        # Desactivar DCC para compatibilidad (algunos juegos)
-        export AMD_DEBUG="${AMD_DEBUG:-nodcc}"
-        # Hacer que el driver use memoria visible al host para buffers pequeños
+        # RADV_PERFTEST completo: nggc (mesh shaders), rbplus (rasterizer), gsnggc/gspipeline (geometry),
+        # samplerinfo (descriptor indexing), float_controls, rt (ray tracing), dcc (delta color compression),
+        # fmask, dccmsaa, sbclang (shader compiler), dcc, sisched (scheduler)
+        export RADV_PERFTEST="${RADV_PERFTEST:-nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt,dcc,fmask,dccmsaa,sbclang,sisched}"
+        # DCC activado (ahorra ancho de banda VRAM) - desactivar solo si artifacts
+        export AMD_DEBUG="${AMD_DEBUG:-}"
+        # VRS (Variable Rate Shading) = 0 (desactivado por compatibilidad)
         export RADV_FORCE_VRS=0
-        # Tiling óptimo
+        # Tiling óptimo para RDNA
         export RADV_TILE_MODE=linear
+        # Shader cache persistente agresivo
+        export RADV_SHADER_CACHE=1
+        # Force vendor ID para juegos que checkean GPU
+        export MESA_VK_DEVICE_SELECT=1002
     fi
 
-    # ─── NVIDIA (NVK/propietario) ───
+    # ─── NVIDIA (NVK/propietario) - DLSS/REFLEX/LOW LATENCY ───
     if [ "$gpu_vendor" = "nvidia" ]; then
         # Threaded submit para menor latencia CPU
         export __GL_THREADED_OPTIMIZATIONS=1
         export __GL_SYNC_TO_VBLANK=0
         export __GL_YIELD=NOTHING
-        # Permitir que DXVK use extensiones NVIDIA
+        # DXVK NVAPI para DLSS/Reflex
         export DXVK_ENABLE_NVAPI=1
+        export DXVK_NVAPI_DRIVER_VERSION=550000
+        # Force vendor para VKD3D
         export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}force_vendor_id=0x10de"
+        # Low latency mode
+        export __GL_MaxFramesAllowed=1
+        # Shader cache
+        export __GL_SHADER_DISK_CACHE=1
+        export __GL_SHADER_DISK_CACHE_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/nvidia_shader_cache"
+        mkdir -p "$__GL_SHADER_DISK_CACHE_PATH" 2>/dev/null || true
+        # Power management: prefer maximum performance
+        export NV_REG_RM_VIDEO_MEMORY_POWER_MGMT=1
     fi
 
-    # ─── Intel (ANV) ───
+    # ─── Intel (ANV) - ARC/INTEGRATED OPTIMIZADO ───
     if [ "$gpu_vendor" = "intel" ]; then
         export ANV_PRIMITIVE_REPLICATION=1
-        export INTEL_DEBUG="${INTEL_DEBUG:-norbc,no16,no8,no32}"
+        export INTEL_DEBUG="${INTEL_DEBUG:-norbc,no16,no8,no32,cs,vecs}"
+        export ANV_SAMPLE_POSITIONS=1
+        export INTEL_SIMD32=1
+        export MESA_VK_DEVICE_SELECT=8086
     fi
 
-    # ─── Wine / D3D12 / VKD3D-Proton ───
+    # ─── Wine / D3D12 / VKD3D-Proton - MÁXIMO RENDIMIENTO ───
     if [ "$renderer" = "wine-d3d12" ] || [ "$renderer" = "dxvk" ]; then
-        # VKD3D-Proton config para D3D12
-        export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}multi_queue=1,dxr=1,raytracing=1,upload_hvv=1"
-        # Desactivar validación de shaders en runtime
+        export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}multi_queue=1,dxr=1,raytracing=1,upload_hvv=1,defer_create_heaps=1"
         export VKD3D_SHADER_VALIDATION=0
-        # Habilitar SAMPLER_FEEDBACK (mejor streaming de texturas)
         export VKD3D_SAMPLER_FEEDBACK=1
+        # Force D3D12 feature level
+        export VKD3D_FEATURE_LEVEL=12_2
     fi
 
     # ─── Wine optimizaciones generales ───
-    export WINE_CPU_TOPOLOGY="$(nproc):$(nproc):1:1"  # sockets:cores:threads:dies
+    export WINE_CPU_TOPOLOGY="$(nproc):$(nproc):1:1"
     export WINE_LARGE_ADDRESS_AWARE=1
     export WINEDEBUG="${WINEDEBUG:--all,err+all}"
-    # Evitar wineboot innecesario
     export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d;mscoree,mshtml=d}"
+    # JIT optimizations para .NET apps
+    export COMPlus_TieredCompilation=1
+    export COMPlus_ReadyToRun=0
 
-    # ─── Latencia de input / frame pacing ───
+    # ─── Latencia de input / frame pacing - ULTRA LOW ───
     export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
     export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
-    # Forzar triple buffering en Vulkan si VSync on
+    export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
     export vblank_mode=0
     export __GL_SYNC_TO_VBLANK=0
+    export __GL_THREADED_OPTIMIZATIONS=1
 
-    # ─── Memory allocators (mejor fragmentation) ───
+    # ─── Memory allocators ───
     export MESA_VK_ALLOCATOR=1
     export AMD_VULKAN_ICD=radv
+
+    # ─── DXVK config agresivo via env (override dxvk.conf) ───
+    export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;dxvk.numCompilerThreads=$(nproc);dxvk.maxPipelineCount=2048;d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;d3d11.checkResourceBounds=0;d3d11.allowCommandBufferReordering=1;d3d11.dynamicBufferAllocation=1;d3d11.fastQueryClear=1;d3d11.deferredContexts=1;dxvk.zeroVramOnAllocation=0;dxvk.enableTextureCompression=1;d3d9.samplerAnisotropy=16;d3d11.samplerAnisotropy=16;d3d11.maxTessellationFactor=64;dxvk.sharpenMode=cas;dxvk.casSharpness=0.4;dxgi.preferMailboxMode=1;"
 }
 
 # ──────────────────────────────────────────────────────────────────────────────

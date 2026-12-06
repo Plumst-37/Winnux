@@ -111,6 +111,18 @@ install_winnux_packages() {
             fonts-inter fonts-dejavu fonts-font-awesome icoutils binutils gamemode switcheroo-control
             wine winetricks dxvk libfaudio0 vulkan-tools mesa-vulkan-drivers libgl1-mesa-dri mangohud
             cpupower vkbasalt
+            # Performance extras
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri
+            amdgpu-pro-icd  # AMD proprietary Vulkan ICD (optional)
+            intel-icd       # Intel Vulkan ICD
+            # Kernel tuning
+            linux-tools-common linux-tools-$(uname -r)  # cpupower, turbostat
+            # Monitoring
+            radeontop nvtop intel-gpu-tools
+            # Audio low latency
+            pipewire-audio pipewire-pulse wireplumber libpipewire-0.3-modules libspa-0.2-modules
+            # Compression for shader cache
+            zstd lz4
         )
         local architecture
         architecture="$(dpkg --print-architecture)"
@@ -171,6 +183,18 @@ install_winnux_packages() {
             inter-font ttf-dejavu ttf-font-awesome icoutils binutils gamemode switcheroo-control
             wine winetricks vulkan-icd-loader vulkan-tools mangohud
             cpupower vkbasalt
+            # Performance extras
+            lib32-vulkan-icd-loader
+            vulkan-radeon vulkan-intel
+            amdvlk  # AMD proprietary Vulkan driver
+            # Kernel tuning
+            linux-tools  # cpupower, turbostat
+            # Monitoring
+            radeontop nvtop intel-gpu-tools
+            # Audio low latency
+            pipewire pipewire-pulse wireplumber libpipewire spa-plugins
+            # Compression
+            zstd lz4
         )
         # Refreshing the package catalog without a full system upgrade is unsupported on Arch.
         if ! sudo pacman -S --noconfirm --needed "${core_pkgs[@]}"; then
@@ -213,6 +237,18 @@ install_winnux_packages() {
             rsms-inter-fonts dejavu-sans-fonts fontawesome-fonts icoutils binutils gamemode switcheroo-control
             wine winetricks vulkan-loader vulkan-tools mesa-dri-drivers mesa-vulkan-drivers mangohud
             cpupower vkbasalt
+            # Performance extras
+            vulkan-loader.i686 mesa-dri-drivers.i686 mesa-vulkan-drivers.i686
+            vulkan-tools vulkan-headers
+            amdvlk intel-media-driver
+            # Kernel tuning
+            kernel-tools  # cpupower, turbostat
+            # Monitoring
+            radeontop nvtop intel-gpu-tools
+            # Audio low latency
+            pipewire pipewire-pulseaudio wireplumber
+            # Compression
+            zstd lz4
         )
         if [ "$(uname -m)" = x86_64 ]; then
             opt_pkgs+=(vulkan-loader.i686 mesa-dri-drivers.i686 mesa-vulkan-drivers.i686)
@@ -240,6 +276,19 @@ install_winnux_packages() {
         local opt_pkgs=(
             inter-fonts dejavu-fonts fontawesome-fonts icoutils binutils gamemode switcheroo-control wine winetricks vulkan-tools
             cpupower vkbasalt
+            # Performance extras
+            libvulkan1-32bit
+            Mesa-dri-32bit Mesa-dri-nouveau-32bit libvulkan_intel-32bit libvulkan_radeon-32bit libvulkan_nouveau-32bit
+            vulkan-headers vulkan-loader
+            amdvlk intel-media-driver
+            # Kernel tuning
+            kernel-tools  # cpupower, turbostat
+            # Monitoring
+            radeontop nvtop intel-gpu-tools
+            # Audio low latency
+            pipewire pipewire-pulseaudio wireplumber
+            # Compression
+            zstd lz4
         )
         if [ "$(uname -m)" = x86_64 ]; then
             opt_pkgs+=(libvulkan1-32bit)
