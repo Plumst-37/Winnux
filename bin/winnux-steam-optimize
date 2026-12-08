@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Aplica automáticamente el optimizador Winnux (winnux-game / winnux-cs2) a todos los juegos de Steam instalados."""
+import glob
+import os
+import re
+import subprocess
+import time
+
+STEAM_ROOT = os.path.expanduser("~/.steam/debian-installation")
+USERDATA_DIR = os.path.join(STEAM_ROOT, "userdata")
+BIN_DIR = os.path.expanduser("~/.local/bin")
+SKIP_NAMES = ("proton", "steam linux runtime", "steamworks common")
+
+
+def find_library_paths() -> list[str]:
+    libs = [os.path.join(STEAM_ROOT, "steamapps")]
+    vdf = os.path.join(STEAM_ROOT, "steamapps", "libraryfolders.vdf")
+    if os.path.isfile(vdf):
+        with open(vdf, "r", encoding="utf-8", errors="ignore") as f:
+            for m in re.finditer(r'"path"\s+"([^"]+)"', f.read()):
+                sa = os.path.join(m.group(1), "steamapps")
+                if os.path.isdir(sa) and sa not in libs:
+                    libs.append(sa)
+    return libs
+
+
+def installed_games() -> dict[str, str]:
+    games: dict[str, str] = {}
+    for sa in find_library_paths():
+        for acf in glob.glob(os.path.join(sa, "appmanifest_*.acf")):
+            with open(acf, "r", encoding="utf-8", errors="ignore") as f:
+                txt = f.read()
+            m_id = re.search(r'"appid"\s+"(\d+)"', txt)
+            m_name = re.search(r'"name"\s+"([^"]+)"', txt)
+            if not m_id or not m_name:
+                continue
+            appid, name = m_id.group(1), m_name.group(1)
+            if any(s in name.lower() for s in SKIP_NAMES):
+                continue
+            games[appid] = name
+    return games
+
+
+def patch_localconfig(vdf_path: str, games: dict[str, str]) -> int:
+    with open(vdf_path, "r", encoding="utf-8", errors="ignore") as f:
+        text = f.read()
+    with open(vdf_path + ".bak", "w", encoding="utf-8") as f:
+        f.write(text)
+
+    lines = text.splitlines(True)
+    out: list[str] = []
+    cur_app: str | None = None
+    depth = 0
+    has_opt = False
+    updated = 0
+
+    for line in lines:
+        stripped = line.strip()
+        if cur_app is None:
+            m = re.match(r'^"(\d+)"$', stripped)
+            if m and m.group(1) in games:
+                cur_app = m.group(1)
+                depth = 0
+                has_opt = False
+            out.append(line)
+            continue
+
+        if "{" in line:
+            depth += line.count("{")
+        if "}" in line:
+            depth -= line.count("}")
+            if depth == 0:
+                if not has_opt:
+                    wrapper = "winnux-cs2" if cur_app == "730" else "winnux-game"
+                    out.append(f'\t\t\t\t\t\t"LaunchOptions"\t\t"{BIN_DIR}/{wrapper} %command%"\n')
+                    updated += 1
+                cur_app = None
+                out.append(line)
+                continue
+
+        if '"LaunchOptions"' in line:
+            wrapper = "winnux-cs2" if cur_app == "730" else "winnux-game"
+            target_opt = f"{BIN_DIR}/{wrapper} %command%"
+            if target_opt not in line:
+                out.append(f'\t\t\t\t\t\t"LaunchOptions"\t\t"{target_opt}"\n')
+                updated += 1
+            else:
+                out.append(line)
+            has_opt = True
+            continue
+
+        out.append(line)
+
+    with open(vdf_path, "w", encoding="utf-8") as f:
+        f.writelines(out)
+    return updated
+
+
+def main() -> None:
+    games = installed_games()
+    if not games:
+        print("No se encontraron juegos de Steam instalados.")
+        return
+
+    was_running = subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL).returncode == 0
+    if was_running:
+        subprocess.run(["steam", "-shutdown"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        for _ in range(20):
+            if subprocess.run(["pgrep", "-x", "steam"], stdout=subprocess.DEVNULL).returncode != 0:
+                break
+            time.sleep(0.5)
+
+    total = 0
+    for vdf in glob.glob(os.path.join(USERDATA_DIR, "*", "config", "localconfig.vdf")):
+        total += patch_localconfig(vdf, games)
+
+    for appid, name in sorted(games.items()):
+        wrapper = "winnux-cs2" if appid == "730" else "winnux-game"
+        print(f"Optimizado: [{appid}] {name} -> {wrapper}")
+    print(f"Entradas actualizadas: {total}")
+
+    if was_running:
+        env = os.environ.copy()
+        env.setdefault("DISPLAY", ":0")
+        subprocess.Popen(
+            ["setsid", "steam", "-silent"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+if __name__ == "__main__":
+    main()
