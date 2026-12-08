@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Optimizador profesional de Winnux para Counter-Strike 2 (NVIDIA PRIME + GameMode + Baja Latencia)
+set -u
+
+# 1. Forzar GPU dedicada NVIDIA (MX130) en sistemas híbridos Intel + NVIDIA
+export __NV_PRIME_RENDER_OFFLOAD=1
+export __NV_PRIME_RENDER_OFFLOAD_PROVIDER=NVIDIA-G0
+export __VK_LAYER_NV_optimus=NVIDIA_only
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+
+# 2. Baja latencia y caché de shaders en disco
+export __GL_SYNC_TO_VBLANK=0
+export __GL_MaxFramesAllowed=1
+export __GL_THREADED_OPTIMIZATIONS=1
+export __GL_SHADER_DISK_CACHE=1
+export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
+CACHE_DIR="/mnt/almacenamiento/SteamLibrary/steamapps/shadercache/730/nv_cache"
+mkdir -p "$CACHE_DIR" 2>/dev/null || CACHE_DIR="${HOME}/.cache/winnux/cs2_nv_cache"
+mkdir -p "$CACHE_DIR" 2>/dev/null || true
+export __GL_SHADER_DISK_CACHE_PATH="$CACHE_DIR"
+
+# 3. Perfil de energía en máximo rendimiento mientras se juega
+PREV_POWER=""
+if command -v powerprofilesctl >/dev/null 2>&1; then
+    PREV_POWER="$(powerprofilesctl get 2>/dev/null || true)"
+    powerprofilesctl set performance 2>/dev/null || true
+fi
+
+restore_power() {
+    if [ -n "$PREV_POWER" ] && [ "$PREV_POWER" != "performance" ] && command -v powerprofilesctl >/dev/null 2>&1; then
+        powerprofilesctl set "$PREV_POWER" 2>/dev/null || true
+    fi
+}
+trap restore_power EXIT INT TERM
+
+# 4. Ejecutar con GameMode + parámetros de alto rendimiento y autoexec.cfg
+RUNNER=()
+if command -v gamemoderun >/dev/null 2>&1; then
+    RUNNER=(gamemoderun)
+fi
+
+"${RUNNER[@]}" "$@" -novid -nojoy -high +exec autoexec.cfg
