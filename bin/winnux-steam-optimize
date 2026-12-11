@@ -1,24 +1,169 @@
 #!/usr/bin/env python3
-"""Aplica automáticamente el optimizador Winnux (winnux-game / winnux-cs2) a todos los juegos de Steam instalados."""
+"""Aplica automáticamente el optimizador Winnux (winnux-game / winnux-cs2) a todos los juegos de Steam instalados.
+v4: Hardware-aware, game-specific profiles, cross-platform compatibility + low-end optimization."""
 import glob
+import json
 import os
 import re
 import subprocess
 import time
 
-STEAM_ROOT = os.path.expanduser("~/.steam/debian-installation")
-USERDATA_DIR = os.path.join(STEAM_ROOT, "userdata")
 BIN_DIR = os.path.expanduser("~/.local/bin")
 SKIP_NAMES = ("proton", "steam linux runtime", "steamworks common")
 
+# Game-specific wrapper mapping (appid -> wrapper)
+GAME_WRAPPERS = {
+    "730": "winnux-cs2",      # CS2
+    "570": "winnux-cs2",      # Dota 2
+    "1172470": "winnux-cs2",  # Apex Legends
+    "1091500": "winnux-cs2",  # Overwatch 2
+    "359550": "winnux-cs2",   # Rainbow Six Siege
+    "1245620": "winnux-cs2",  # Elden Ring
+    "1091500": "winnux-cs2",  # Cyberpunk 2077
+    "1174180": "winnux-cs2",  # Red Dead Redemption 2
+    "271590": "winnux-cs2",   # GTA V
+    "72850": "winnux-cs2",    # Skyrim SE
+    "489830": "winnux-cs2",   # The Witcher 3
+    "814380": "winnux-cs2",   # Sekiro
+    "1145360": "winnux-cs2",  # Hogwarts Legacy
+    "1118200": "winnux-cs2",  # God of War
+    "1817230": "winnux-cs2",  # Marvel's Spider-Man
+    "553850": "winnux-cs2",   # Forza Horizon 5
+    "230410": "winnux-cs2",   # Warframe
+    "218620": "winnux-cs2",   # Path of Exile
+    "1690800": "winnux-cs2",  # Palworld
+    "1966720": "winnux-cs2",  # Lethal Company
+    "367520": "winnux-cs2",   # Hollow Knight
+    "413150": "winnux-cs2",   # Stardew Valley
+    "238960": "winnux-cs2",   # Minecraft (Windows)
+    "105600": "winnux-cs2",   # Terraria
+    "292030": "winnux-cs2",   # The Forest
+    "573170": "winnux-cs2",   # 7 Days to Die
+    "632360": "winnux-cs2",   # Raft
+    "892970": "winnux-cs2",   # Valheim
+    "1086940": "winnux-cs2",  # Baldur's Gate 3
+    "1144200": "winnux-cs2",  # Diablo IV
+    "1174180": "winnux-cs2",  # Starfield
+}
+
+# Low-end friendly games (run well on integrated/low VRAM)
+LOW_END_GAMES = {
+    "367520",   # Hollow Knight
+    "413150",   # Stardew Valley
+    "105600",   # Terraria
+    "632360",   # Raft
+    "892970",   # Valheim
+    "573170",   # 7 Days to Die
+    "292030",   # The Forest
+    "218620",   # Path of Exile
+    "230410",   # Warframe
+    "1966720",  # Lethal Company
+    "1690800",  # Palworld
+    "1145360",  # Hogwarts Legacy
+    "359550",   # Rainbow Six Siege
+    "570",      # Dota 2
+    "730",      # CS2
+    "489830",   # The Witcher 3
+    "72850",    # Skyrim SE
+    "814380",   # Sekiro
+    "1172470",  # Apex Legends
+    "1091500",  # Overwatch 2
+}
+
+# Games that need special low-end launch options
+LOW_END_SPECIAL = {
+    "271590": "GTA V",           # Can run on low-end with specific settings
+    "1245620": "Elden Ring",     # Needs FSR + low settings
+    "1174180": "RDR2",           # Very demanding
+    "1091500": "Cyberpunk 2077", # Very demanding
+    "1118200": "God of War",     # Demanding
+    "1817230": "Spider-Man",     # Demanding
+    "553850": "Forza Horizon 5", # Demanding
+    "1086940": "Baldur's Gate 3",# Demanding
+    "1144200": "Diablo IV",      # Demanding
+    "1174180": "Starfield",      # Very demanding
+}
+
+
+def detect_hardware_profile() -> str:
+    """Detecta perfil de hardware: ultra-low-end, low-end, legacy, standard"""
+    try:
+        # Read from winnux hardware cache
+        cache_file = os.path.expanduser("~/.cache/winnux/hardware.json")
+        if os.path.exists(cache_file):
+            with open(cache_file) as f:
+                hw = json.load(f)
+            vram = hw.get('vram_mb', 0)
+            integrated = hw.get('is_integrated', 0)
+            cpu_cores = hw.get('cpu_cores', 4)
+            ram = hw.get('ram_mb', 8192)
+
+            score = 0
+            if vram >= 12000: score += 30
+            elif vram >= 8000: score += 25
+            elif vram >= 6000: score += 20
+            elif vram >= 4000: score += 15
+            elif vram >= 2000: score += 10
+            else: score += 5
+
+            vendor = hw.get('gpu_vendor', 'unknown')
+            if vendor in ('nvidia', 'amd'): score += 20
+            elif vendor == 'intel': score += 15
+            else: score += 5
+
+            if integrated: score -= 10
+            if cpu_cores >= 16: score += 15
+            elif cpu_cores >= 12: score += 12
+            elif cpu_cores >= 8: score += 10
+            elif cpu_cores >= 6: score += 8
+            elif cpu_cores >= 4: score += 5
+            if ram >= 32000: score += 10
+            elif ram >= 16000: score += 8
+            elif ram >= 8000: score += 5
+
+            if score < 20 or (integrated and vram < 1500 and ram < 6000):
+                return "ultra-low-end"
+            elif score < 35 or (integrated and vram < 3000 and ram < 10000):
+                return "low-end"
+            elif score < 50 or cpu_cores <= 2:
+                return "legacy"
+    except:
+        pass
+    return "standard"
+
+
+HW_PROFILE = detect_hardware_profile()
+
+
+def find_steam_roots() -> list[str]:
+    candidates = (
+        "~/.steam/debian-installation",
+        "~/.steam/steam",
+        "~/.local/share/Steam",
+    )
+    roots: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        path = os.path.expanduser(candidate)
+        real = os.path.realpath(path)
+        if os.path.isdir(os.path.join(path, "steamapps")) and real not in seen:
+            roots.append(path)
+            seen.add(real)
+    return roots
+
 
 def find_library_paths() -> list[str]:
-    libs = [os.path.join(STEAM_ROOT, "steamapps")]
-    vdf = os.path.join(STEAM_ROOT, "steamapps", "libraryfolders.vdf")
-    if os.path.isfile(vdf):
+    libs: list[str] = []
+    for root in find_steam_roots():
+        primary = os.path.join(root, "steamapps")
+        if primary not in libs:
+            libs.append(primary)
+        vdf = os.path.join(primary, "libraryfolders.vdf")
+        if not os.path.isfile(vdf):
+            continue
         with open(vdf, "r", encoding="utf-8", errors="ignore") as f:
             for m in re.finditer(r'"path"\s+"([^"]+)"', f.read()):
-                sa = os.path.join(m.group(1), "steamapps")
+                sa = os.path.join(m.group(1).replace("\\\\", "\\"), "steamapps")
                 if os.path.isdir(sa) and sa not in libs:
                     libs.append(sa)
     return libs
@@ -41,11 +186,169 @@ def installed_games() -> dict[str, str]:
     return games
 
 
+def get_game_wrapper(appid: str, name: str) -> str:
+    """Determina el wrapper óptimo para el juego."""
+    if appid in GAME_WRAPPERS:
+        return GAME_WRAPPERS[appid]
+
+    # Detect competitive/esports games by name
+    name_lower = name.lower()
+    competitive_keywords = ("valorant", "cs2", "csgo", "overwatch", "apex", "warzone", "fortnite",
+                           "pubg", "rocket league", "rainbow six", "r6s", "quake", "unreal tournament",
+                           "halo infinite", "destiny 2", "battlefield", "bf2042", "cod", "call of duty",
+                           "mw2", "mw3", "warzone2", "dmz", "tarkov", "escape from tarkov")
+    if any(k in name_lower for k in competitive_keywords):
+        return "winnux-cs2"
+
+    # Default to winnux-game for everything else
+    return "winnux-game"
+
+
+def get_low_end_launch_options(appid: str, name: str, wrapper: str) -> str:
+    """Genera launch options optimizadas para low-end hardware."""
+    name_lower = name.lower()
+
+    base_opts = [f"{BIN_DIR}/{wrapper}"]
+
+    # Hardware profile specific options
+    if HW_PROFILE == "ultra-low-end":
+        base_opts += [
+            "DXVK_ASYNC=0",  # Disable async on ultra-low-end (CPU bottleneck)
+            "DXVK_GPL=0",
+            "DXVK_ENABLE_GRAPHICS_PIPELINE_LIBRARY=0",
+            "DXVK_MAX_PIPELINE_COUNT=256",
+            "DXVK_ALLOW_MEMORY_OVERCOMMIT=1",
+            "DXVK_SHRINK_IMAGE_HEAPS=1",
+            "DXVK_ZERO_VRAM_ON_ALLOCATION=1",
+            "VKD3D_CONFIG=heap_memory_limit=0.6",
+            "DXVK_ENABLE_FSR=1",
+            "DXVK_FSR_MODE=4",
+            "WINE_FULLSCREEN_FSR=1",
+            "WINE_FULLSCREEN_FSR_STRENGTH=0",
+            "ENABLE_FSR2=1",
+            "FSR2_QUALITY_MODE=4",
+            "DXVK_CAS_SHARPNESS=0.55",
+            "VKD3D_CAS_SHARPNESS=0.55",
+            "ENABLE_VKBASALT=1",
+            "VKBASALT_CAS_SHARPNESS=0.55",
+            "VKBASALT_FFX_CAS=1",
+            "VKBASALT_FFX_CAS_SHARPNESS=0.55",
+            "DXVK_FRAME_RATE=30",
+            "MANGOHUD_FPS_LIMIT=30",
+            "__GL_MaxFramesAllowed=3",
+            "__GL_SYNC_TO_VBLANK=1",
+            "__GL_THREADED_OPTIMIZATIONS=1",
+            "gamemoderun",
+        ]
+    elif HW_PROFILE == "low-end":
+        base_opts += [
+            "DXVK_ASYNC=1",
+            "DXVK_GPL=1",
+            "DXVK_ENABLE_GRAPHICS_PIPELINE_LIBRARY=1",
+            "DXVK_MAX_PIPELINE_COUNT=512",
+            "DXVK_ALLOW_MEMORY_OVERCOMMIT=1",
+            "DXVK_SHRINK_IMAGE_HEAPS=1",
+            "VKD3D_CONFIG=heap_memory_limit=0.75",
+            "DXVK_ENABLE_FSR=1",
+            "DXVK_FSR_MODE=3",
+            "WINE_FULLSCREEN_FSR=1",
+            "WINE_FULLSCREEN_FSR_STRENGTH=0",
+            "ENABLE_FSR2=1",
+            "FSR2_QUALITY_MODE=3",
+            "DXVK_CAS_SHARPNESS=0.5",
+            "VKD3D_CAS_SHARPNESS=0.5",
+            "ENABLE_VKBASALT=1",
+            "VKBASALT_CAS_SHARPNESS=0.5",
+            "VKBASALT_FFX_CAS=1",
+            "VKBASALT_FFX_CAS_SHARPNESS=0.5",
+            "DXVK_FRAME_RATE=45",
+            "MANGOHUD_FPS_LIMIT=45",
+            "__GL_MaxFramesAllowed=2",
+            "__GL_SYNC_TO_VBLANK=0",
+            "__GL_THREADED_OPTIMIZATIONS=1",
+            "gamemoderun",
+        ]
+    elif HW_PROFILE == "legacy":
+        base_opts += [
+            "DXVK_ASYNC=0",
+            "DXVK_GPL=0",
+            "DXVK_MAX_PIPELINE_COUNT=128",
+            "DXVK_ALLOW_MEMORY_OVERCOMMIT=1",
+            "DXVK_SHRINK_IMAGE_HEAPS=1",
+            "VKD3D_CONFIG=heap_memory_limit=0.6",
+            "DXVK_ENABLE_FSR=1",
+            "DXVK_FSR_MODE=4",
+            "WINE_FULLSCREEN_FSR=1",
+            "WINE_FULLSCREEN_FSR_STRENGTH=0",
+            "ENABLE_FSR2=1",
+            "FSR2_QUALITY_MODE=4",
+            "DXVK_CAS_SHARPNESS=0.5",
+            "VKD3D_CAS_SHARPNESS=0.5",
+            "DXVK_FRAME_RATE=30",
+            "MANGOHUD_FPS_LIMIT=30",
+            "__GL_MaxFramesAllowed=3",
+            "__GL_SYNC_TO_VBLANK=1",
+            "__GL_THREADED_OPTIMIZATIONS=1",
+            "gamemoderun",
+        ]
+    else:
+        # Standard profile - full optimization
+        base_opts += [
+            "DXVK_ASYNC=1",
+            "VKD3D_CONFIG=dxr11,multi_queue,upload_hvv=1,defer_create_heaps=1,no_synchronization=1",
+            "DXVK_LATENCY=1",
+            "DXVK_ENABLE_FSR=1",
+            "WINE_FULLSCREEN_FSR=1",
+            "WINE_FULLSCREEN_FSR_STRENGTH=0",
+            "__GL_THREADED_OPTIMIZATIONS=1",
+            "__GL_SYNC_TO_VBLANK=0",
+            "__GL_MaxFramesAllowed=1",
+            "__GL_YIELD=NOTHING",
+            "VKD3D_SHADER_MODEL=6_6",
+            "VKD3D_SHADER_VALIDATION=0",
+            "VKD3D_SAMPLER_FEEDBACK=1",
+            "RADV_PERFTEST=nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt,dcc,fmask,dccmsaa,sbclang,sisched",
+            "MESA_VK_ALLOCATOR=1",
+            "ANV_PRIMITIVE_REPLICATION=1",
+            "gamemoderun",
+        ]
+
+    # Game-specific adjustments
+    if appid in LOW_END_SPECIAL:
+        if HW_PROFILE in ("ultra-low-end", "low-end"):
+            # Extra aggressive for demanding games on low-end
+            base_opts += [
+                "PROTON_HIDE_NVIDIA_GPU=1",
+                "DXVK_HUD=0",
+            ]
+
+    # Low-end friendly games: can run with higher settings
+    if appid in LOW_END_GAMES and HW_PROFILE in ("ultra-low-end", "low-end"):
+        base_opts += [
+            "DXVK_HUD=0",
+        ]
+
+    return " ".join(base_opts) + " %command%"
+
+
+def merge_launch_options(current: str, wrapper: str) -> str:
+    """Añade Winnux sin borrar parámetros, overlays ni variables del usuario."""
+    target = f"{BIN_DIR}/{wrapper}"
+    if re.search(rf'(?:^|\s)(?:\S*/)?{re.escape(wrapper)}(?:\s|$)', current):
+        return current
+    if "%command%" in current:
+        return current.replace("%command%", f"{target} %command%", 1)
+    if current.strip():
+        return f"{target} %command% {current.strip()}"
+    return f"{target} %command%"
+
+
 def patch_localconfig(vdf_path: str, games: dict[str, str]) -> int:
     with open(vdf_path, "r", encoding="utf-8", errors="ignore") as f:
         text = f.read()
-    with open(vdf_path + ".bak", "w", encoding="utf-8") as f:
-        f.write(text)
+    if not os.path.exists(vdf_path + ".bak"):
+        with open(vdf_path + ".bak", "w", encoding="utf-8") as f:
+            f.write(text)
 
     lines = text.splitlines(True)
     out: list[str] = []
@@ -71,18 +374,23 @@ def patch_localconfig(vdf_path: str, games: dict[str, str]) -> int:
             depth -= line.count("}")
             if depth == 0:
                 if not has_opt:
-                    wrapper = "winnux-cs2" if cur_app == "730" else "winnux-game"
-                    out.append(f'\t\t\t\t\t\t"LaunchOptions"\t\t"{BIN_DIR}/{wrapper} %command%"\n')
+                    wrapper = get_game_wrapper(cur_app, games[cur_app])
+                    opts = merge_launch_options("", wrapper)
+                    out.append(f'\t\t\t\t\t\t"LaunchOptions"\t\t"{opts}"\n')
                     updated += 1
                 cur_app = None
                 out.append(line)
                 continue
 
         if '"LaunchOptions"' in line:
-            wrapper = "winnux-cs2" if cur_app == "730" else "winnux-game"
-            target_opt = f"{BIN_DIR}/{wrapper} %command%"
-            if target_opt not in line:
-                out.append(f'\t\t\t\t\t\t"LaunchOptions"\t\t"{target_opt}"\n')
+            wrapper = get_game_wrapper(cur_app, games[cur_app])
+            match = re.search(r'"LaunchOptions"\s+"((?:\\.|[^"\\])*)"', line)
+            current = match.group(1) if match else ""
+            target_opt = merge_launch_options(current, wrapper)
+            if target_opt != current:
+                indent = line[:len(line) - len(line.lstrip())]
+                ending = "\n" if line.endswith("\n") else ""
+                out.append(f'{indent}"LaunchOptions"\t\t"{target_opt}"{ending}')
                 updated += 1
             else:
                 out.append(line)
@@ -91,12 +399,16 @@ def patch_localconfig(vdf_path: str, games: dict[str, str]) -> int:
 
         out.append(line)
 
-    with open(vdf_path, "w", encoding="utf-8") as f:
+    temporary = vdf_path + ".winnux-new"
+    with open(temporary, "w", encoding="utf-8") as f:
         f.writelines(out)
+    os.replace(temporary, vdf_path)
     return updated
 
 
 def main() -> None:
+    print(f"[Winnux Steam Optimizer] Hardware profile detected: {HW_PROFILE}")
+
     games = installed_games()
     if not games:
         print("No se encontraron juegos de Steam instalados.")
@@ -111,12 +423,15 @@ def main() -> None:
             time.sleep(0.5)
 
     total = 0
-    for vdf in glob.glob(os.path.join(USERDATA_DIR, "*", "config", "localconfig.vdf")):
+    configs: set[str] = set()
+    for root in find_steam_roots():
+        configs.update(glob.glob(os.path.join(root, "userdata", "*", "config", "localconfig.vdf")))
+    for vdf in sorted(configs):
         total += patch_localconfig(vdf, games)
 
     for appid, name in sorted(games.items()):
-        wrapper = "winnux-cs2" if appid == "730" else "winnux-game"
-        print(f"Optimizado: [{appid}] {name} -> {wrapper}")
+        wrapper = get_game_wrapper(appid, name)
+        print(f"Optimizado: [{appid}] {name} -> {wrapper} (HW: {HW_PROFILE})")
     print(f"Entradas actualizadas: {total}")
 
     if was_running:

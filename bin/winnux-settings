@@ -662,7 +662,7 @@ class SettingsApp(Gtk.Window):
         page = self.make_page("Wi-Fi y Red", "Conexión inalámbrica, IP local y modo avión.")
         c_net = self.make_card()
 
-        wifi_state = run_cmd(["nmcli", "radio", "wifi"])
+        wifi_state = run_cmd(["env", "LC_ALL=C", "nmcli", "radio", "wifi"])
         sw_wifi = Gtk.Switch()
         sw_wifi.set_sensitive(wifi_state in ("enabled", "disabled"))
         sw_wifi.set_active(wifi_state == "enabled")

@@ -7,11 +7,28 @@ if [ "$wifi_state" = "enabled" ]; then
     toggle_opt="  Desactivar Wi-Fi"
     rescan_opt="  Actualizar redes"
     networks=$(LC_ALL=C nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list --rescan no 2>/dev/null | \
-        awk -F: '$2!="" {
-            mark = ($1=="*" ? "✔ " : "   ");
-            lock = ($4!="" && $4!="--" ? "" : "");
-            printf "%s%s  (%s%% %s)\n", mark, $2, $3, lock
-        }' | head -n 12)
+        awk -F: 'NF>=4 {
+            in_use = $1;
+            sec = $NF;
+            sig = $(NF-1);
+            ssid = $2;
+            for (i=3; i<=NF-2; i++) ssid = ssid ":" $i;
+            gsub(/\\:/, ":", ssid);
+            gsub(/\\\\/, "\\", ssid);
+            if (ssid == "") next;
+            if (!(ssid in best_sig) || in_use == "*" || (!best_use[ssid] && (sig+0) > best_sig[ssid])) {
+                best_sig[ssid] = sig + 0;
+                best_use[ssid] = (in_use == "*");
+                best_sec[ssid] = sec;
+            }
+        }
+        END {
+            for (s in best_sig) {
+                mark = (best_use[s] ? "✔ " : "   ");
+                lock = (best_sec[s] != "" && best_sec[s] != "--" ? "" : "");
+                printf "%d\t%s%s  (%d%% %s)\n", (best_use[s] ? 1000 : 0) + best_sig[s], mark, s, best_sig[s], lock;
+            }
+        }' | sort -rn | cut -f2- | head -n 12)
 else
     toggle_opt="  Activar Wi-Fi"
     rescan_opt=""
@@ -51,7 +68,9 @@ case "$chosen" in
         ;;
     *)
         ssid=$(echo "$chosen" | sed -E 's/^(✔ |   )//; s/  \([0-9]+% .*\)$//')
-        if ! nmcli dev wifi connect "$ssid" 2>/dev/null; then
+        if nmcli connection up id "$ssid" 2>/dev/null || nmcli dev wifi connect "$ssid" 2>/dev/null; then
+            notify-send "Winnux Wi-Fi" "Conectado a $ssid" 2>/dev/null || true
+        else
             pass=$(rofi -dmenu -password -p "Contraseña para $ssid" -theme "${CONFIG_DIR}/rofi/menu.rasi")
             if [ -n "$pass" ]; then
                 if nmcli dev wifi connect "$ssid" password "$pass" 2>/dev/null; then
@@ -60,8 +79,6 @@ case "$chosen" in
                     notify-send "Winnux Wi-Fi" "No se pudo conectar a $ssid" 2>/dev/null || true
                 fi
             fi
-        else
-            notify-send "Winnux Wi-Fi" "Conectado a $ssid" 2>/dev/null || true
         fi
         ;;
 esac

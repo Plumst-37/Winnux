@@ -7,7 +7,7 @@
 <br/><br/>
 
 [![Web Oficial](https://img.shields.io/badge/Web%20Oficial-plumst--37.github.io%2FWinnux-38BDF8?style=for-the-badge)](https://plumst-37.github.io/Winnux/)
-[![Desktop](https://img.shields.io/badge/GNOME%2048-WhiteSur%20macOS-6366F1?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
+[![Desktop](https://img.shields.io/badge/XFCE%204-WhiteSur%20%2B%20Plank-6366F1?style=for-the-badge)](https://github.com/Plumst-37/Winnux)
 [![Windows Apps](https://img.shields.io/badge/.EXE%20%2F%20.MSI-DXVK%20%2B%20VKD3D-10B981?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Plumst-37/Winnux)
 [![License](https://img.shields.io/badge/GPLv3-Open%20Source-0EA5E9?style=for-the-badge)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Plumst-37/Winnux?style=for-the-badge)](https://github.com/Plumst-37/Winnux/releases)
@@ -15,7 +15,7 @@
 
 <br/>
 
-**Winnux** *(Winnex)* convierte cualquier Linux en un escritorio **ultraligero (~256-380 MB RAM)** listo para **ejecutar programas y juegos `.exe` / `.msi` con doble clic**, escaner PE previo y Centro de Accion QML.
+**Winnux** *(Winnex)* convierte tu escritorio Linux en un entorno **XFCE 4 ligero con estética WhiteSur + Plank** listo para **ejecutar programas y juegos `.exe` / `.msi` con doble clic**, escáner PE previo, perfiles por juego y Centro de Control QML.
 </div>
 
 <!-- SEO Meta Tags for GitHub README rendering -->
@@ -54,12 +54,19 @@ curl -fsSL https://raw.githubusercontent.com/Plumst-37/Winnux/main/install.sh | 
 git clone https://github.com/Plumst-37/Winnux.git Winnux && cd Winnux && ./install.sh
 ```
 
-| Distro | Gestor | Soporte |
+| Distro | Gestor | Estado |
 | :--- | :---: | :--- |
-| **Debian / Ubuntu / Mint / Pop!_OS / Zorin** | `apt-get` | ✅ XFCE 4.20 + GNOME Files + Wine/DXVK (`i386` + `amd64`) |
-| **Arch / Manjaro / EndeavourOS / CachyOS** | `pacman` | ✅ XFCE 4.20 + Wine/Vulkan |
-| **Fedora / Nobara / Ultramarine** | `dnf` | ✅ XFCE 4.20 + Wine/Vulkan |
-| **openSUSE Tumbleweed / Leap** | `zypper` | ✅ XFCE 4.20 + Wine/Vulkan |
+| **Debian 13 (Trixie)** | `apt-get` | ✅ Validada (XFCE 4 + Wine/DXVK `i386`/`amd64` + pruebas automatizadas) |
+| **Ubuntu / Mint / Pop!_OS / Zorin** | `apt-get` | 🧪 Experimental (flujo `apt-get` compatible, pendiente validación completa en limpio) |
+| **Arch / Manjaro / EndeavourOS / CachyOS** | `pacman` | 🧪 Experimental (flujo `pacman` incluido, pendiente validación en vivo) |
+| **Fedora / Nobara / Ultramarine** | `dnf` | 🧪 Experimental (flujo `dnf` incluido, pendiente validación en vivo) |
+| **openSUSE Tumbleweed / Leap** | `zypper` | 🧪 Experimental (flujo `zypper` incluido, pendiente validación en vivo) |
+
+Opciones del instalador:
+- `./install.sh` — Instalación estándar (entorno XFCE 4, binarios `winnux-*`, sesión X11, asociaciones `.exe`/`.msi`, sin modificar servicios globales ni `sysctl`/`udev` del sistema).
+- `./install.sh --with-system-tuning` — Incluye ajustes globales opcionales y reversibles (`sysctl`, `udev`, ZRAM, `journald`, servicios).
+- `./install.sh --user-only` — Instala únicamente en `$HOME` sin usar `sudo`.
+- Actualización / reinstalación: vuelve a ejecutar `./install.sh`; el respaldo original previo a Winnux se conserva intacto.
 
 </details>
 
@@ -85,7 +92,7 @@ flowchart LR
 
 ## 📊 Rendimiento Real (FPS y Frametimes)
 
-El perfil Juego solicita un maximo de 110 FPS. Tambien puedes elegir un limite inferior por juego. La comparacion de DXVK y WineD3D usa ese mismo limite. Cuando los promedios difieren hasta un 5 %, Winnux prefiere el motor con menor tiempo de fotograma p99 para reducir los tirones. En WineD3D y Direct3D 12 el limitador requiere MangoHud.
+El perfil Juego solicita un maximo de 110 FPS (o el límite elegido por juego en `winnux-win-run`). La comparacion de DXVK y WineD3D usa ese mismo limite (`tools/winnux-frametimes.py`, capturas MangoHud de 20 s). Cuando los promedios difieren hasta un 5 %, Winnux prefiere el motor con menor tiempo de fotograma p99 para reducir los tirones. En WineD3D y Direct3D 12 el limitador requiere MangoHud. *Las cifras de referencia siguientes corresponden a hardware físico (NVIDIA MX130 / Intel UHD 620); en máquinas virtuales sin passthrough Vulkan/GPU el rendimiento será inferior.*
 
 ### Escena 3D Direct3D 11 (`UNIGINE Heaven 4.0`)
 
@@ -149,26 +156,26 @@ Winnux integra y agradece a los siguientes proyectos de codigo abierto:
 
 | Proyecto | Autor / Comunidad | Uso en Winnux |
 | :--- | :--- | :--- |
-| [**WhiteSur GTK Theme**](https://github.com/vinceliuice/WhiteSur-gtk-theme) | **vinceliuice** | Tema GTK2/3/4, `libadwaita`, XFWM4, Flatpak y estetica macOS |
+| [**WhiteSur GTK Theme**](https://github.com/vinceliuice/WhiteSur-gtk-theme) | **vinceliuice** | Tema GTK2/3/4, XFWM4, Plank y estética macOS |
 | [**WhiteSur Icon Theme**](https://github.com/vinceliuice/WhiteSur-icon-theme) | **vinceliuice** | Paquete completo de iconos y cursores |
 | [**WhiteSur Wallpapers**](https://github.com/vinceliuice/WhiteSur-wallpapers) | **vinceliuice** | Fondos oficiales claro y oscuro |
-| [**Dash2Dock Animated**](https://extensions.gnome.org/extension/4994/dash2dock-lite/) | **icedman** | Dock inferior animado con zoom al pasar el mouse, rebote e indicadores |
-| [**Blur my Shell**](https://extensions.gnome.org/extension/3193/blur-my-shell/) | **aunetx** | Desenfoque translucido en barra superior, dock y vista general |
-| [**Compiz Alike Magic Lamp Effect**](https://extensions.gnome.org/extension/3740/compiz-alike-magic-lamp-effect/) | **hermes83** | Animacion tipo Genie al minimizar y restaurar ventanas |
-| [**Compiz Windows Effect**](https://extensions.gnome.org/extension/3210/compiz-windows-effect/) | **hermes83** | Fisica elastica suave al mover y redimensionar ventanas |
-| [**Burn My Windows**](https://extensions.gnome.org/extension/4679/burn-my-windows/) | **schneegans** | Transicion Glide al abrir y cerrar ventanas |
-| [**Just Perfection**](https://extensions.gnome.org/extension/3843/just-perfection/) | **just-perfection** | Personalizacion fina de barra superior y animaciones de GNOME |
-| [**Logo Menu**](https://extensions.gnome.org/extension/4451/logo-menu/) | **Aryan Kaushik** | Boton de menu Linux (Tux) en la esquina superior izquierda |
+| **XFCE 4 · Plank · Rofi · Picom** | **XFCE / Freedesktop** | Base ligera de escritorio, dock, lanzador y compositor |
 | **Wine · DXVK · VKD3D-Proton · GameMode** | **WineHQ / Feral / Valve** | Ejecucion y aceleracion DirectX para apps y juegos `.exe`/`.msi` |
-| **GNOME 48 · PipeWire · GDebi · Flatpak** | **GNOME / Debian / Freedesktop** | Base de escritorio, audio, tienda de software e instaladores |
+| **PipeWire · GNOME Files · Thunar** | **Freedesktop / Debian** | Audio de baja latencia y gestión de archivos |
 
 ---
 
-## 🗑️ Desinstalacion
+## 🗑️ Desinstalacion y Recuperacion
 
 ```bash
-./uninstall.sh
+./uninstall.sh             # Restaura respaldos previos y elimina archivos de Winnux
+./uninstall.sh --dry-run   # Muestra qué se eliminaría/restauraría sin aplicar cambios
+./uninstall.sh --user-only # Revierte solo la configuración en $HOME
 ```
+
+- El manifiesto y respaldos originales se guardan en `~/.local/state/winnux/manifest.json` (y una copia de `uninstall.sh` en `~/.local/state/winnux/uninstall.sh`).
+- Los archivos modificados manualmente por el usuario tras instalar se conservan intactos; los prefijos Wine (`~/.wine`, `~/.local/share/winnux`), juegos y datos personales nunca se eliminan.
+- Si `install.sh` falla a mitad, vuelve a ejecutar `./uninstall.sh` (o `~/.local/state/winnux/uninstall.sh`) para revertir los cambios ya registrados.
 
 ---
 

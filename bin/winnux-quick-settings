@@ -49,19 +49,21 @@ def parse_wifi_networks(output: str) -> list[dict]:
             ssid, signal, security = rest.rsplit(":", 2)
         except ValueError:
             continue
+        ssid = ssid.replace("\\:", ":").replace("\\\\", "\\")
         if not ssid:
             continue
+        active = in_use.strip() == "*"
         try:
             strength = int(signal)
         except ValueError:
             strength = 0
         current = networks.get(ssid)
-        if current is None or strength > current["signal"]:
+        if current is None or (active and not current["active"]) or (active == current["active"] and strength > current["signal"]):
             networks[ssid] = {
                 "ssid": ssid,
                 "signal": strength,
                 "security": security.strip(),
-                "active": in_use.strip() == "*",
+                "active": active,
             }
     return sorted(networks.values(), key=lambda n: n["signal"], reverse=True)
 
@@ -89,6 +91,16 @@ def wifi_set_enabled(enabled: bool) -> bool:
 def wifi_connect(ssid: str, password: str | None = None) -> bool:
     if not _which("nmcli") or not ssid:
         return False
+    if not password:
+        try:
+            proc_up = subprocess.run(
+                ["nmcli", "connection", "up", "id", ssid],
+                capture_output=True, text=True, timeout=20, check=False
+            )
+            if proc_up.returncode == 0:
+                return True
+        except Exception:
+            pass
     cmd = ["nmcli", "dev", "wifi", "connect", ssid]
     if password:
         cmd += ["password", password]

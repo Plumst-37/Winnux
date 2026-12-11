@@ -1,8 +1,205 @@
 #!/usr/bin/env bash
 # Winnux - Lanzador gráfico de doble clic para ejecutables de Windows (.exe/.msi/.bat/.lnk)
 # Genera un diagnóstico independiente por cada intento.
+# v4: Hardware-aware, cross-platform, FPS/estabilidad optimizada
 
 DXVK_RELEASE="${XDG_DATA_HOME:-$HOME/.local/share}/winnux/dxvk"
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+REPO_DIR="$(dirname "$SCRIPT_DIR")"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Hardware Detection & Capability Scoring
+# ──────────────────────────────────────────────────────────────────────────────
+detect_hardware() {
+    local hw_json=""
+
+    # GPU Vendor & VRAM
+    local gpu_vendor="unknown"
+    local vram_mb=0
+    local is_integrated=0
+    local vulkan_version="0"
+    local dxvk_version="0"
+
+    if command -v vulkaninfo >/dev/null 2>&1; then
+        local vinfo
+        vinfo=$(LC_ALL=C timeout 3 vulkaninfo --summary 2>/dev/null | head -150)
+        if echo "$vinfo" | grep -qi "vendorID.*0x1002\|AMD\|RADV"; then
+            gpu_vendor="amd"
+        elif echo "$vinfo" | grep -qi "vendorID.*0x10de\|NVIDIA\|NVK"; then
+            gpu_vendor="nvidia"
+        elif echo "$vinfo" | grep -qi "vendorID.*0x8086\|INTEL\|ANV"; then
+            gpu_vendor="intel"
+        fi
+
+        # Extract VRAM
+        local vram_line
+        vram_line=$(echo "$vinfo" | grep -i "deviceName\|vram\|heap\|memory" | head -5)
+        if echo "$vram_line" | grep -q "heap\|VRAM\|memory"; then
+            vram_mb=$(echo "$vinfo" | grep -oP '(?<=size\s*=\s*)\d+' | head -1)
+            [ -z "$vram_mb" ] && vram_mb=0
+            vram_mb=$((vram_mb / 1024 / 1024))
+        fi
+
+        # Vulkan version
+        vulkan_version=$(echo "$vinfo" | grep -oP '(?<=apiVersion\s*=\s*)\d+\.\d+' | head -1)
+
+        # Integrated vs discrete
+        if echo "$vinfo" | grep -q "INTEGRATED_GPU"; then
+            is_integrated=1
+        fi
+    fi
+
+    # Fallback VRAM detection
+    if [ "$vram_mb" -eq 0 ] && [ -d /sys/class/drm ]; then
+        for card in /sys/class/drm/card*/device/mem_info_vram_total; do
+            if [ -r "$card" ]; then
+                vram_mb=$(( $(cat "$card") / 1024 / 1024 ))
+                break
+            fi
+        done
+    fi
+
+    # CPU cores
+    local cpu_cores=$(nproc)
+    local cpu_model=""
+    if [ -r /proc/cpuinfo ]; then
+        cpu_model=$(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2 | xargs)
+    fi
+
+    # RAM
+    local ram_mb=0
+    if [ -r /proc/meminfo ]; then
+        ram_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+    fi
+
+    # Steam Deck detection
+    local is_steam_deck=0
+    if [ -f /etc/os-release ] && grep -q "SteamOS\|Bazzite\|ChimeraOS" /etc/os-release; then
+        is_steam_deck=1
+    elif [ -f /sys/class/dmi/id/product_name ] && grep -q "Jupiter\|Galileo" /sys/class/dmi/id/product_name 2>/dev/null; then
+        is_steam_deck=1
+    fi
+
+    # Laptop detection
+    local is_laptop=0
+    if [ -d /sys/class/power_supply/BAT* ] || [ -d /sys/class/power_supply/BAT0 ]; then
+        is_laptop=1
+    fi
+
+    # DXVK version
+    if command -v dxvk-setup >/dev/null 2>&1; then
+        dxvk_version=$(dxvk-setup --version 2>/dev/null | grep -oP '\d+\.\d+' | head -1)
+    elif [ -f /usr/lib/dxvk/wine64/d3d11.dll.so ]; then
+        dxvk_version="2.0+"
+    fi
+
+    # Build JSON
+    hw_json=$(python3 -c "
+import json
+print(json.dumps({
+    'gpu_vendor': '$gpu_vendor',
+    'vram_mb': $vram_mb,
+    'is_integrated': $is_integrated,
+    'vulkan_version': '$vulkan_version',
+    'dxvk_version': '$dxvk_version',
+    'cpu_cores': $cpu_cores,
+    'cpu_model': '$cpu_model',
+    'ram_mb': $ram_mb,
+    'is_steam_deck': $is_steam_deck,
+    'is_laptop': $is_laptop
+}))
+")
+    printf '%s\n' "$hw_json"
+}
+
+# Score hardware capability (0-100)
+score_hardware() {
+    local hw_json="$1"
+    python3 -c "
+import json, sys
+hw = json.loads('$hw_json')
+score = 0
+# VRAM scoring
+vram = hw.get('vram_mb', 0)
+if vram >= 12000: score += 30
+elif vram >= 8000: score += 25
+elif vram >= 6000: score += 20
+elif vram >= 4000: score += 15
+elif vram >= 2000: score += 10
+else: score += 5
+# GPU vendor
+vendor = hw.get('gpu_vendor', 'unknown')
+if vendor in ('nvidia', 'amd'): score += 20
+elif vendor == 'intel': score += 15
+else: score += 5
+# Integrated penalty
+if hw.get('is_integrated', 0): score -= 10
+# CPU cores
+cores = hw.get('cpu_cores', 4)
+if cores >= 16: score += 15
+elif cores >= 12: score += 12
+elif cores >= 8: score += 10
+elif cores >= 6: score += 8
+elif cores >= 4: score += 5
+# RAM
+ram = hw.get('ram_mb', 8192)
+if ram >= 32000: score += 10
+elif ram >= 16000: score += 8
+elif ram >= 8000: score += 5
+# Vulkan version
+vk = hw.get('vulkan_version', '0')
+try:
+    vk_major = int(vk.split('.')[0])
+    vk_minor = int(vk.split('.')[1]) if '.' in vk else 0
+    if vk_major >= 1 and vk_minor >= 3: score += 10
+    elif vk_major >= 1 and vk_minor >= 2: score += 8
+    elif vk_major >= 1 and vk_minor >= 1: score += 5
+except:
+    pass
+# Clamp
+if score > 100: score = 100
+if score < 0: score = 0
+print(score)
+"
+}
+
+# Auto-select thermal profile based on hardware + game type
+auto_thermal_profile() {
+    local hw_json="$1"
+    local game_type="$2"  # competitive, aaa, indie, legacy
+    python3 -c "
+import json, sys
+hw = json.loads('$hw_json')
+score = 0
+vram = hw.get('vram_mb', 0)
+integrated = hw.get('is_integrated', 0)
+laptop = hw.get('is_laptop', 0)
+steamdeck = hw.get('is_steam_deck', 0)
+cores = hw.get('cpu_cores', 4)
+
+if steamdeck:
+    if game_type == 'competitive': print('competitive')
+    elif game_type == 'aaa': print('balanced')
+    else: print('cool')
+    sys.exit(0)
+
+if integrated or vram < 3000:
+    print('silent' if game_type != 'competitive' else 'cool')
+    sys.exit(0)
+
+if laptop:
+    if game_type == 'competitive': print('performance')
+    elif game_type == 'aaa': print('balanced')
+    else: print('cool')
+    sys.exit(0)
+
+# Desktop dGPU
+if game_type == 'competitive': print('competitive')
+elif game_type == 'aaa': print('performance')
+elif game_type == 'indie': print('balanced')
+else: print('balanced')
+"
+}
 
 dxvk_source() {
     local bits dll native
@@ -28,12 +225,100 @@ dxvk_source() {
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Hardware capability detection (cached)
+# ──────────────────────────────────────────────────────────────────────────────
+HW_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/winnux/hardware.json"
+if [ ! -f "$HW_CACHE" ] || [ "$(find "$HW_CACHE" -mmin +60 2>/dev/null)" ]; then
+    mkdir -p "$(dirname "$HW_CACHE")"
+    detect_hardware > "$HW_CACHE"
+fi
+HW_JSON="$(cat "$HW_CACHE" 2>/dev/null || detect_hardware)"
+HW_SCORE="$(score_hardware "$HW_JSON")"
+export WINNUX_HW_SCORE="$HW_SCORE"
+export WINNUX_HW_JSON="$HW_JSON"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Hardware Profile Detection (ultra-low-end, low-end, legacy, etc.)
+# ──────────────────────────────────────────────────────────────────────────────
+detect_hardware_profile() {
+    local hw_json="$1"
+    python3 -c "
+import json, sys
+hw = json.loads('$hw_json')
+vram = hw.get('vram_mb', 0)
+integrated = hw.get('is_integrated', 0)
+cpu_cores = hw.get('cpu_cores', 4)
+ram = hw.get('ram_mb', 8192)
+score = 0
+if vram >= 12000: score += 30
+elif vram >= 8000: score += 25
+elif vram >= 6000: score += 20
+elif vram >= 4000: score += 15
+elif vram >= 2000: score += 10
+else: score += 5
+vendor = hw.get('gpu_vendor', 'unknown')
+if vendor in ('nvidia', 'amd'): score += 20
+elif vendor == 'intel': score += 15
+else: score += 5
+if integrated: score -= 10
+if cpu_cores >= 16: score += 15
+elif cpu_cores >= 12: score += 12
+elif cpu_cores >= 8: score += 10
+elif cpu_cores >= 6: score += 8
+elif cpu_cores >= 4: score += 5
+if ram >= 32000: score += 10
+elif ram >= 16000: score += 8
+elif ram >= 8000: score += 5
+vk = hw.get('vulkan_version', '0')
+try:
+    vk_major = int(vk.split('.')[0])
+    vk_minor = int(vk.split('.')[1]) if '.' in vk else 0
+    if vk_major >= 1 and vk_minor >= 3: score += 10
+    elif vk_major >= 1 and vk_minor >= 2: score += 8
+    elif vk_major >= 1 and vk_minor >= 1: score += 5
+except:
+    pass
+if score > 100: score = 100
+if score < 0: score = 0
+
+# Classify
+if score < 20 or (integrated and vram < 1500 and ram < 6000):
+    print('ultra-low-end')
+elif score < 35 or (integrated and vram < 3000 and ram < 10000):
+    print('low-end')
+elif score < 50 or cpu_cores <= 2:
+    print('legacy')
+else:
+    print('standard')
+"
+}
+
+HW_PROFILE="$(detect_hardware_profile "$HW_JSON")"
+export WINNUX_HW_PROFILE="$HW_PROFILE"
+printf 'Hardware profile: %s (score: %s)\n' "$HW_PROFILE" "$HW_SCORE" >> "$LOG_FILE" 2>/dev/null || true
+
+# Apply low-end DXVK config file if needed
+if [ "$HW_PROFILE" = "ultra-low-end" ] || [ "$HW_PROFILE" = "low-end" ] || [ "$HW_PROFILE" = "legacy" ]; then
+    DXVK_CONF_OVERRIDE="${XDG_CONFIG_HOME:-$HOME/.config}/winnux/dxvk-${HW_PROFILE}.conf"
+    if [ ! -f "$DXVK_CONF_OVERRIDE" ]; then
+        mkdir -p "$(dirname "$DXVK_CONF_OVERRIDE")"
+        dxvk_conf_src="${XDG_CONFIG_HOME:-$HOME/.config}/winnux/dxvk.conf"
+        [ -f "$dxvk_conf_src" ] || dxvk_conf_src="$REPO_DIR/config/dxvk.conf"
+        if [ -f "$dxvk_conf_src" ]; then
+            awk -v profile="[$HW_PROFILE]" '$0 ~ profile {p=1} p && /^\[/ && $0 != profile {p=0} p' \
+                "$dxvk_conf_src" > "$DXVK_CONF_OVERRIDE" 2>/dev/null || true
+        fi
+    fi
+    export DXVK_CONFIG_FILE="$DXVK_CONF_OVERRIDE"
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
 # FSR (FidelityFX Super Resolution) — Upscaling espacial para ganar FPS
 # ──────────────────────────────────────────────────────────────────────────────
 setup_fsr_env() {
     local mode="$1"
     case "$mode" in
-        1) export DXVK_FSR_MODE=1 ;;  # Calidad (1.3x)
+        1) export DXVK_FSR_MODE=1 ;;  # Calidad (1.3x) - MÁS FPS, calidad casi nativa
         2) export DXVK_FSR_MODE=2 ;;  # Balanceado (1.5x)
         3) export DXVK_FSR_MODE=3 ;;  # Rendimiento (1.7x)
         4) export DXVK_FSR_MODE=4 ;;  # Ultra rendimiento (2.0x)
@@ -43,6 +328,13 @@ setup_fsr_env() {
     export DXVK_ENABLE_FSR=1
     export WINE_FULLSCREEN_FSR=1
     export WINE_FULLSCREEN_FSR_STRENGTH=0  # 0=auto, controlado por DXVK_FSR_MODE
+    # FSR 2.x / FSR 3 via FidelityFX SDK
+    export ENABLE_FSR2=1
+    export FSR2_QUALITY_MODE="$mode"
+    # FSR 3 Frame Generation (requires driver/game support)
+    export ENABLE_FSR3=1
+    # CAS Sharpening para compensar upscaling
+    export DXVK_CAS_SHARPNESS=0.4
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -59,13 +351,32 @@ setup_cas_env() {
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
-# CPU Governor — Forzar performance durante gaming
+# CPU Governor — Hardware-Aware (score, laptop, steamdeck)
 # ──────────────────────────────────────────────────────────────────────────────
 set_cpu_governor() {
     local mode="$1"  # performance | powersave | reset
+    local hw_score="$HW_SCORE"
+    local is_laptop=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_laptop',0))")
+    local is_steam_deck=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_steam_deck',0))")
+
+    # Steam Deck: use conservative governors to preserve battery
+    if [ "$is_steam_deck" -eq 1 ]; then
+        case "$mode" in
+            performance) mode="balanced" ;;
+            powersave) mode="powersave" ;;
+            *) mode="schedutil" ;;
+        esac
+    fi
+
+    # Low hardware score: avoid performance governor to prevent overheating
+    if [ "$hw_score" -lt 40 ] && [ "$mode" = "performance" ]; then
+        mode="balanced"
+    fi
+
     if command -v cpupower >/dev/null 2>&1; then
         case "$mode" in
             performance) sudo cpupower frequency-set -g performance >/dev/null 2>&1 || true ;;
+            balanced) sudo cpupower frequency-set -g schedutil >/dev/null 2>&1 || true ;;
             powersave) sudo cpupower frequency-set -g powersave >/dev/null 2>&1 || true ;;
             reset) sudo cpupower frequency-set -g schedutil >/dev/null 2>&1 || true ;;
         esac
@@ -73,6 +384,7 @@ set_cpu_governor() {
         local gov
         case "$mode" in
             performance) gov="performance" ;;
+            balanced) gov="schedutil" ;;
             powersave) gov="powersave" ;;
             *) gov="schedutil" ;;
         esac
@@ -83,102 +395,214 @@ set_cpu_governor() {
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Thermal / Power Management — Evitar recalentamiento, mantener FPS estables
+# Input Device Stability - Evita bugs de mouse en juegos
+# ──────────────────────────────────────────────────────────────────────────────
+setup_input_stability() {
+    # Desactivar aceleración del mouse (raw input más preciso) via xinput
+    if command -v xinput >/dev/null 2>&1; then
+        # Encontrar dispositivos mouse/pointer
+        xinput list --name-only 2>/dev/null | while read -r device; do
+            case "$(echo "$device" | tr '[:upper:]' '[:lower:]')" in
+                *mouse*|*trackpoint*|*touchpad*|*pointer*|*logitech*|*razer*|*steelseries*|*roccat*|*corsair*)
+                    # Desactivar aceleración via libinput
+                    xinput set-prop "$device" "libinput Accel Profile Enabled" 0, 1 2>/dev/null || true
+                    xinput set-prop "$device" "libinput Accel Speed" 0 2>/dev/null || true
+                    # Flat profile = no acceleration
+                    xinput set-prop "$device" "libinput Accel Profile Enabled" 0 2>/dev/null || true
+                    ;;
+            esac
+        done
+    fi
+
+    # Polling rate alto para mouse gaming (1000Hz) - power level on
+    for dev in /sys/bus/usb/devices/*/power/level; do
+        echo "on" > "$dev" 2>/dev/null || true
+    done
+
+    # USB autosuspend off para dispositivos de input
+    for dev in /sys/bus/usb/devices/*/power/autosuspend_delay_ms; do
+        echo 0 > "$dev" 2>/dev/null || true
+    done
+    for dev in /sys/bus/usb/devices/*/power/control; do
+        echo "on" > "$dev" 2>/dev/null || true
+    done
+
+    # Forzar raw input en Wine/DXVK via environment
+    export WINE_FORCE_RAWINPUT=1
+    export DXVK_RAW_INPUT=1
+    export DXVK_CURSOR_HIDING=1
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Thermal / Power Management — Hardware-Aware (VRAM, laptop, steamdeck, score)
 # ──────────────────────────────────────────────────────────────────────────────
 setup_thermal_management() {
     local profile="${1:-balanced}"  # performance | balanced | cool | silent | competitive
 
-    case "$profile" in
+    # Read hardware info
+    local vram_mb=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('vram_mb',0))")
+    local cpu_cores=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('cpu_cores',4))")
+    local is_integrated=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_integrated',0))")
+    local is_laptop=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_laptop',0))")
+    local is_steam_deck=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_steam_deck',0))")
+    local hw_score=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('hw_score',50))")
+    local gpu_vendor=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('gpu_vendor','unknown'))")
+
+    # Override profile for hardware constraints
+    local effective_profile="$profile"
+    if [ "$is_steam_deck" -eq 1 ]; then
+        # Steam Deck: preserve battery, cap at 60FPS unless competitive
+        case "$profile" in
+            performance|competitive) effective_profile="balanced" ;;
+            *) effective_profile="$profile" ;;
+        esac
+    elif [ "$is_laptop" -eq 1 ] && [ "$vram_mb" -lt 4000 ]; then
+        # Laptop with low VRAM: thermal throttle prevention
+        case "$profile" in
+            performance|competitive) effective_profile="balanced" ;;
+            *) effective_profile="$profile" ;;
+        esac
+    elif [ "$hw_score" -lt 30 ]; then
+        # Very low end hardware
+        case "$profile" in
+            performance|competitive|balanced) effective_profile="cool" ;;
+            *) effective_profile="$profile" ;;
+        esac
+    fi
+
+    if [ "${SAVED_FPS:-auto}" = "auto" ]; then
+        case "$effective_profile" in
+            performance|competitive) export DXVK_FRAME_RATE=0 VKD3D_FRAME_RATE=0 ;;
+            balanced) export DXVK_FRAME_RATE=144 VKD3D_FRAME_RATE=144 ;;
+            cool) export DXVK_FRAME_RATE=90 VKD3D_FRAME_RATE=90 ;;
+            silent) export DXVK_FRAME_RATE=60 VKD3D_FRAME_RATE=60 ;;
+        esac
+    fi
+
+    case "$effective_profile" in
         performance)
-            # Máximo FPS, temperatura controlada por hardware
-            export DXVK_FRAME_RATE=0
-            export MANGOHUD_FPS_LIMIT=0
-            # CPU max performance
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
                 [ -f "$cpu" ] && echo "performance" > "$cpu" 2>/dev/null || true
             done
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
                 [ -f "$cpu" ] && cat "$cpu" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
             done
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq; do
+                [ -f "$cpu" ] && cat "${cpu%/*}/scaling_max_freq" > "$cpu" 2>/dev/null || true
+            done
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "performance" > "$policy" 2>/dev/null || true
+            done
+            for cstate in /sys/devices/system/cpu/cpu*/cpuidle/state*/disable; do
+                [ -f "$cstate" ] && echo 1 > "$cstate" 2>/dev/null || true
+            done
+            for card in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+                [ -f "$card" ] && echo "high" > "$card" 2>/dev/null || true
+            done
+            for gpu in /sys/class/drm/card*/device/pp_power_profile_mode; do
+                [ -f "$gpu" ] && echo "0" > "$gpu" 2>/dev/null || true
+            done
+            if command -v nvidia-smi >/dev/null 2>&1; then
+                nvidia-smi -pl $(nvidia-smi -q -d POWER | grep "Max Power Limit" | awk '{print $5}') 2>/dev/null || true
+                nvidia-smi -pm 1 2>/dev/null || true
+                nvidia-smi -ac $(nvidia-smi -q -d CLOCK | grep -A1 "Graphics" | tail -1 | awk '{print $3}'),$(nvidia-smi -q -d CLOCK | grep -A1 "Memory" | tail -1 | awk '{print $3}') 2>/dev/null || true
+            fi
+            for gt in /sys/class/drm/card*/device/gt_max_freq_mhz; do
+                [ -f "$gt" ] && cat "$gt" > "${gt%/*}/gt_boost_freq_mhz" 2>/dev/null || true
+            done
             ;;
         balanced)
-            # 110 FPS cap, buen equilibrio temp/rendimiento
-            export DXVK_FRAME_RATE=110
-            export MANGOHUD_FPS_LIMIT=110
-            # CPU schedutil (kernel 5.18+) o ondemand
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
                 [ -f "$cpu" ] && echo "schedutil" > "$cpu" 2>/dev/null || echo "ondemand" > "$cpu" 2>/dev/null || true
             done
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
-                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 90 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 95 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
             done
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "balance_performance" > "$policy" 2>/dev/null || true
+            done
+            for card in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+                [ -f "$card" ] && echo "high" > "$card" 2>/dev/null || true
+            done
+            if command -v nvidia-smi >/dev/null 2>&1; then
+                nvidia-smi -pl $(nvidia-smi -q -d POWER | grep "Max Power Limit" | awk '{print int($5*0.95)}') 2>/dev/null || true
+                nvidia-smi -pm 1 2>/dev/null || true
+            fi
             ;;
         cool)
-            # 60 FPS cap, prioridad temperatura baja
-            export DXVK_FRAME_RATE=60
-            export MANGOHUD_FPS_LIMIT=60
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-                [ -f "$cpu" ] && echo "powersave" > "$cpu" 2>/dev/null || true
+                [ -f "$cpu" ] && echo "schedutil" > "$cpu" 2>/dev/null || echo "ondemand" > "$cpu" 2>/dev/null || true
             done
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
-                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 80 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 85 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "balance_power" > "$policy" 2>/dev/null || true
             done
             ;;
         silent)
-            # 30-45 FPS, mínimo ruido ventiladores
-            export DXVK_FRAME_RATE=45
-            export MANGOHUD_FPS_LIMIT=45
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
                 [ -f "$cpu" ] && echo "powersave" > "$cpu" 2>/dev/null || true
             done
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
-                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 60 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 75 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "power" > "$policy" 2>/dev/null || true
             done
             ;;
         competitive)
-            # Competitivo: latencia MÍNIMA, Reflex, 144+ FPS, sin límite
-            export DXVK_FRAME_RATE=0
-            export MANGOHUD_FPS_LIMIT=0
             export DXVK_LATENCY=1
-            export RADV_PERFTEST="${RADV_PERFTEST:-nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt},dcc,fmask"
+            export RADV_PERFTEST="${RADV_PERFTEST:-nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt},dcc,fmask,dccmsaa,sbclang,sisched"
             export __GL_THREADED_OPTIMIZATIONS=1
             export __GL_SYNC_TO_VBLANK=0
             export __GL_MaxFramesAllowed=1
             export __GL_YIELD=NOTHING
             export VKD3D_CONFIG="dxr11,multi_queue,no_synchronization=1,upload_hvv=1,defer_create_heaps=1"
-            export WINE_FULLSCREEN_FSR=1
-            export WINE_FULLSCREEN_FSR_STRENGTH=0
+            export WINE_FULLSCREEN_FSR=0
             export DXVK_ASYNC=1
-            export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;"
-            # CPU governor performance forzado + max freq
+            export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;d3d11.checkResourceBounds=0;d3d11.allowCommandBufferReordering=1;d3d11.dynamicBufferAllocation=1;d3d11.fastQueryClear=1;d3d11.deferredContexts=1;"
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
                 [ -f "$cpu" ] && echo "performance" > "$cpu" 2>/dev/null || true
             done
             for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
                 [ -f "$cpu" ] && cat "$cpu" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
             done
-            # CPU energy_performance_preference = performance
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq; do
+                [ -f "$cpu" ] && cat "${cpu%/*}/scaling_max_freq" > "$cpu" 2>/dev/null || true
+            done
             for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
                 [ -f "$policy" ] && echo "performance" > "$policy" 2>/dev/null || true
             done
-            # GPU maximum performance (AMD/Intel)
-            if [ -d /sys/class/drm/card0/device/power_dpm_force_performance_level ]; then
-                echo "high" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true
-            fi
-            # NVIDIA power mizer max performance
-            if command -v nvidia-smi >/dev/null 2>&1; then
-                nvidia-smi -pl $(nvidia-smi -q -d POWER | grep "Max Power Limit" | awk '{print $5}') 2>/dev/null || true
-            fi
-            # Disable CPU mitigations para latencia (requiere root, solo log)
+            for cstate in /sys/devices/system/cpu/cpu*/cpuidle/state*/disable; do
+                [ -f "$cstate" ] && echo 1 > "$cstate" 2>/dev/null || true
+            done
             if [ -f /sys/module/kernel/parameters/mitigations ]; then
                 echo "off" > /sys/module/kernel/parameters/mitigations 2>/dev/null || true
             fi
+            for cpu in /sys/devices/system/cpu/cpu*; do
+                [ -f "$cpu/mitigations" ] && echo "off" > "$cpu/mitigations" 2>/dev/null || true
+            done
+            for card in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+                [ -f "$card" ] && echo "high" > "$card" 2>/dev/null || true
+            done
+            for gpu in /sys/class/drm/card*/device/pp_power_profile_mode; do
+                [ -f "$gpu" ] && echo "0" > "$gpu" 2>/dev/null || true
+            done
+            if command -v nvidia-smi >/dev/null 2>&1; then
+                nvidia-smi -pl $(nvidia-smi -q -d POWER | grep "Max Power Limit" | awk '{print $5}') 2>/dev/null || true
+                nvidia-smi -pm 1 2>/dev/null || true
+                nvidia-smi -ac $(nvidia-smi -q -d CLOCK | grep -A1 "Graphics" | tail -1 | awk '{print $3}'),$(nvidia-smi -q -d CLOCK | grep -A1 "Memory" | tail -1 | awk '{print $3}') 2>/dev/null || true
+            fi
+            for gt in /sys/class/drm/card*/device/gt_max_freq_mhz; do
+                [ -f "$gt" ] && cat "$gt" > "${gt%/*}/gt_boost_freq_mhz" 2>/dev/null || true
+            done
             ;;
     esac
 
     # AMD/Intel P-State power management
     if [ -d /sys/devices/system/cpu/cpufreq/policy0 ]; then
-        case "$profile" in
+        case "$effective_profile" in
             competitive|performance) echo "performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
             balanced) echo "balance_performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
             cool|silent) echo "balance_power" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
@@ -190,10 +614,15 @@ setup_thermal_management() {
         printf 'AMD GPU: power profile disponible via radeontop\n' >> "$LOG_FILE"
     fi
     if [ -d /sys/class/drm/card0/device/power_dpm_force_performance_level ]; then
-        case "$profile" in
+        case "$effective_profile" in
             competitive|performance) echo "high" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true ;;
             *) echo "auto" > /sys/class/drm/card0/device/power_dpm_force_performance_level 2>/dev/null || true ;;
         esac
+    fi
+
+    # Log effective profile
+    if [ "$effective_profile" != "$profile" ]; then
+        printf 'Perfil térmico ajustado por hardware: solicitado=%s → efectivo=%s (VRAM=%dMB, laptop=%d, deck=%d, score=%d)\n' "$profile" "$effective_profile" "$vram_mb" "$is_laptop" "$is_steam_deck" "$hw_score" >> "$LOG_FILE"
     fi
 }
 
@@ -313,27 +742,83 @@ setup_wine_environment() {
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Vulkan/Mesa/DXVK/VKD3D Optimizaciones de renderizado y latencia - PRO
+# Hardware-aware: adapta settings a VRAM, GPU vendor, CPU cores, laptop/desktop
 # ──────────────────────────────────────────────────────────────────────────────
 setup_rendering_env() {
     local renderer="$1"  # dxvk | wine-d3d12 | wined3d
     local gpu_vendor="$2"  # amd | nvidia | intel | unknown
 
+    # Read hardware info from cached JSON
+    local vram_mb=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('vram_mb',0))")
+    local cpu_cores=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('cpu_cores',4))")
+    local is_integrated=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_integrated',0))")
+    local is_laptop=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_laptop',0))")
+    local is_steam_deck=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_steam_deck',0))")
+    local dxvk_version=$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('dxvk_version','0'))")
+
     # ─── General Vulkan / DXVK / VKD3D - LATENCIA MÍNIMA ───
-    export DXVK_FRAME_RATE=0
-    export VKD3D_FRAME_RATE=0
+    if [ "${SAVED_FPS:-auto}" = "auto" ]; then
+        export DXVK_FRAME_RATE=0
+        export VKD3D_FRAME_RATE=0
+    fi
     # Async compute: usa compute queues para overlap graphics+compute
     export DXVK_ASYNC=1
     # No synchronization entre submit y present = menor latencia
-    export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}no_synchronization=1,multi_queue=1,dxr=1,raytracing=1,upload_hvv=1"
+    export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}no_synchronization=1,multi_queue=1,dxr=1,raytracing=1,upload_hvv=1,defer_create_heaps=1"
     # Pipeline cache agresivo
     export DXVK_STATE_CACHE=1
     export DXVK_STATE_CACHE_RESET=0  # Nunca resetear cache
     export VKD3D_SHADER_MODEL=6_6
     export VKD3D_SHADER_VALIDATION=0  # Sin validación runtime
     export VKD3D_SAMPLER_FEEDBACK=1   # Mejor texture streaming
+    export VKD3D_NUM_COMPILER_THREADS=$cpu_cores
     # Desactivar validación Vulkan
     export VK_INSTANCE_LAYERS=""
     export VK_LAYER_PATH=""
+
+    # Read hardware profile
+    local hw_profile="${WINNUX_HW_PROFILE:-standard}"
+
+    # VRAM-aware + Hardware Profile settings
+    if [ "$hw_profile" = "ultra-low-end" ] || [ "$vram_mb" -lt 1500 ]; then
+        # Ultra-low-end: minimal pipeline count, aggressive overcommit
+        export dxvk.maxPipelineCount=256
+        export dxvk.allowMemoryOvercommit=1
+        export dxvk.shrinkImageHeaps=1
+        export dxvk.zeroVramOnAllocation=1
+        export dxvk.enableAsync=0
+        export dxvk.gpl=0
+        export dxvk.enableGraphicsPipelineLibrary=0
+        export d3d11.deferredContexts=0
+        export VKD3D_CONFIG="${VKD3D_CONFIG},heap_memory_limit=0.6"
+        export DXVK_CONFIG="${DXVK_CONFIG}dxvk.maxPipelineCount=256;dxvk.allowMemoryOvercommit=1;dxvk.shrinkImageHeaps=1;dxvk.zeroVramOnAllocation=1;dxvk.enableAsync=0;dxvk.gpl=0;dxvk.enableGraphicsPipelineLibrary=0;d3d11.deferredContexts=0;"
+    elif [ "$hw_profile" = "low-end" ] || [ "$vram_mb" -lt 3000 ]; then
+        # Low VRAM: reduce pipeline count, enable overcommit
+        export dxvk.maxPipelineCount=512
+        export dxvk.allowMemoryOvercommit=1
+        export dxvk.shrinkImageHeaps=1
+        export dxvk.enableAsync=1
+        export dxvk.gpl=1
+        export dxvk.enableGraphicsPipelineLibrary=1
+        export VKD3D_CONFIG="${VKD3D_CONFIG},heap_memory_limit=0.75"
+        export DXVK_CONFIG="${DXVK_CONFIG}dxvk.maxPipelineCount=512;dxvk.allowMemoryOvercommit=1;dxvk.shrinkImageHeaps=1;dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;"
+    elif [ "$hw_profile" = "legacy" ] || [ "$vram_mb" -lt 4000 ]; then
+        # Legacy/Low-mid: moderate settings
+        export dxvk.maxPipelineCount=1024
+        export dxvk.allowMemoryOvercommit=1
+        export dxvk.shrinkImageHeaps=1
+        export VKD3D_CONFIG="${VKD3D_CONFIG},heap_memory_limit=0.85"
+    elif [ "$vram_mb" -lt 6000 ]; then
+        # Mid VRAM
+        export dxvk.maxPipelineCount=2048
+        export dxvk.allowMemoryOvercommit=1
+        export dxvk.shrinkImageHeaps=1
+    else
+        # High VRAM
+        export dxvk.maxPipelineCount=4096
+        export dxvk.allowMemoryOvercommit=1
+        export dxvk.shrinkImageHeaps=1
+    fi
 
     # ─── AMD (RADV/RDNA) - RDNA2/3 OPTIMIZADO ───
     if [ "$gpu_vendor" = "amd" ] || [ "$gpu_vendor" = "unknown" ]; then
@@ -349,8 +834,23 @@ setup_rendering_env() {
         export RADV_TILE_MODE=linear
         # Shader cache persistente agresivo
         export RADV_SHADER_CACHE=1
+        export RADV_SHADER_CACHE_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/radv_shader_cache"
+        mkdir -p "$RADV_SHADER_CACHE_PATH" 2>/dev/null || true
         # Force vendor ID para juegos que checkean GPU
         export MESA_VK_DEVICE_SELECT=1002
+        # RDNA3 optimizations
+        export RADV_USE_VRS=0
+        # Scheduler
+        export RADV_SCHED=sisched
+        # Wave32 for RDNA3
+        export RADV_WAVE_SIZE=32
+        # GPU power profile high por defecto (se sobrescribe en thermal profile)
+        for card in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+            [ -f "$card" ] && echo "high" > "$card" 2>/dev/null || true
+        done
+        for gpu in /sys/class/drm/card*/device/pp_power_profile_mode; do
+            [ -f "$gpu" ] && echo "0" > "$gpu" 2>/dev/null || true
+        done
     fi
 
     # ─── NVIDIA (NVK/propietario) - DLSS/REFLEX/LOW LATENCY ───
@@ -366,12 +866,24 @@ setup_rendering_env() {
         export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}force_vendor_id=0x10de"
         # Low latency mode
         export __GL_MaxFramesAllowed=1
-        # Shader cache
+        # Shader cache agresivo
         export __GL_SHADER_DISK_CACHE=1
         export __GL_SHADER_DISK_CACHE_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/nvidia_shader_cache"
         mkdir -p "$__GL_SHADER_DISK_CACHE_PATH" 2>/dev/null || true
-        # Power management: prefer maximum performance
+        export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
+        # Power management: prefer maximum performance (por defecto, thermal profile ajusta)
         export NV_REG_RM_VIDEO_MEMORY_POWER_MGMT=1
+        export NV_REG_RegistryDwords_PowerMizerEnable=0x1
+        export NV_REG_RegistryDwords_PowerMizerLevel=0x3
+        export NV_REG_RegistryDwords_PowerMizerLevelAC=0x3
+        # Force G-Sync compatible mode
+        export __GL_GSYNC_ALLOWED=1
+        # CUDA cache
+        export CUDA_CACHE_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/nvidia_cuda_cache"
+        mkdir -p "$CUDA_CACHE_PATH" 2>/dev/null || true
+        # GPU clocks max por defecto
+        nvidia-smi -pm 1 2>/dev/null || true
+        nvidia-smi -ac $(nvidia-smi -q -d CLOCK | grep -A1 "Graphics" | tail -1 | awk '{print $3}'),$(nvidia-smi -q -d CLOCK | grep -A1 "Memory" | tail -1 | awk '{print $3}') 2>/dev/null || true
     fi
 
     # ─── Intel (ANV) - ARC/INTEGRATED OPTIMIZADO ───
@@ -381,19 +893,38 @@ setup_rendering_env() {
         export ANV_SAMPLE_POSITIONS=1
         export INTEL_SIMD32=1
         export MESA_VK_DEVICE_SELECT=8086
+        # Arc optimizations
+        export ANV_ENABLE_PIPELINE_CACHE=1
+        export ANV_FORCE_PIPELINE_CACHE=1
+        export INTEL_MEASURE=0  # Desactivar medición overhead
+        # GPU max freq
+        for gt in /sys/class/drm/card*/device/gt_max_freq_mhz; do
+            [ -f "$gt" ] && cat "$gt" > "${gt%/*}/gt_boost_freq_mhz" 2>/dev/null || true
+        done
+
+        # Integrated GPU specific: reduce load
+        if [ "$is_integrated" -eq 1 ]; then
+            export ANV_DEBUG="${INTEL_DEBUG},norbc"
+            export dxvk.maxPipelineCount=512
+            export VKD3D_CONFIG="${VKD3D_CONFIG},heap_memory_limit=0.6"
+        fi
     fi
 
     # ─── Wine / D3D12 / VKD3D-Proton - MÁXIMO RENDIMIENTO ───
     if [ "$renderer" = "wine-d3d12" ] || [ "$renderer" = "dxvk" ]; then
-        export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}multi_queue=1,dxr=1,raytracing=1,upload_hvv=1,defer_create_heaps=1"
+        export VKD3D_CONFIG="${VKD3D_CONFIG:+${VKD3D_CONFIG},}multi_queue=1,dxr=1,raytracing=1,upload_hvv=1,defer_create_heaps=1,no_synchronization=1"
         export VKD3D_SHADER_VALIDATION=0
         export VKD3D_SAMPLER_FEEDBACK=1
-        # Force D3D12 feature level
+        export VKD3D_SHADER_MODEL=6_6
         export VKD3D_FEATURE_LEVEL=12_2
+        # Frame Generation / DLSS 3 support
+        export VKD3D_CONFIG="${VKD3D_CONFIG},frame_generation=1"
+        # Shader compiler threads
+        export VKD3D_NUM_COMPILER_THREADS=$cpu_cores
     fi
 
     # ─── Wine optimizaciones generales ───
-    export WINE_CPU_TOPOLOGY="$(nproc):$(nproc):1:1"
+    export WINE_CPU_TOPOLOGY="$cpu_cores:$cpu_cores:1:1"
     export WINE_LARGE_ADDRESS_AWARE=1
     export WINEDEBUG="${WINEDEBUG:--all,err+all}"
     export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d;mscoree,mshtml=d}"
@@ -404,17 +935,35 @@ setup_rendering_env() {
     # ─── Latencia de input / frame pacing - ULTRA LOW ───
     export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
     export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
-    export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
     export vblank_mode=0
     export __GL_SYNC_TO_VBLANK=0
     export __GL_THREADED_OPTIMIZATIONS=1
+
+    # ─── ESTABILIDAD MOUSE / INPUT - EVITA BUGS Y MICRO-STUTTERS ───
+    # Raw input para mouse (evita warping y bugs de cursor)
+    export WINE_FORCE_RAWINPUT=1
+    export DXVK_RAW_INPUT=1
+    export DXVK_CURSOR_HIDING=1
+    export SDL_MOUSE_RELATIVE_MODE_WARP=1
+    export SDL_HINT_MOUSE_RELATIVE_MODE_WARP=1
+    export SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH=1
+    export SDL_VIDEO_X11_WMCLASS="$APP_NAME"
+
+    # ─── LATENCYFLEX / LATENCY REDUCTION FRAMEWORK ───
+    # LatencyFleX: latencia ultrabaja via frame pacing inteligente
+    export LATENCYFLEX=1
+    export LATENCYFLEX_WINE=1
+    export WINE_LATENCYFLEX=1
+    # LatencyFleX config: target 1ms frame time buffer
+    export LFX_TARGET_FPS=144
+    export LFX_MIN_SLEEP_US=200
 
     # ─── Memory allocators ───
     export MESA_VK_ALLOCATOR=1
     export AMD_VULKAN_ICD=radv
 
     # ─── DXVK config agresivo via env (override dxvk.conf) ───
-    export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;dxvk.numCompilerThreads=$(nproc);dxvk.maxPipelineCount=2048;d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;d3d11.checkResourceBounds=0;d3d11.allowCommandBufferReordering=1;d3d11.dynamicBufferAllocation=1;d3d11.fastQueryClear=1;d3d11.deferredContexts=1;dxvk.zeroVramOnAllocation=0;dxvk.enableTextureCompression=1;d3d9.samplerAnisotropy=16;d3d11.samplerAnisotropy=16;d3d11.maxTessellationFactor=64;dxvk.sharpenMode=cas;dxvk.casSharpness=0.4;dxgi.preferMailboxMode=1;"
+    export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;dxvk.numCompilerThreads=$cpu_cores;dxvk.maxPipelineCount=2048;d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;d3d11.checkResourceBounds=0;d3d11.allowCommandBufferReordering=1;d3d11.dynamicBufferAllocation=1;d3d11.fastQueryClear=1;d3d11.deferredContexts=1;dxvk.zeroVramOnAllocation=0;dxvk.enableTextureCompression=1;d3d9.samplerAnisotropy=16;d3d11.samplerAnisotropy=16;d3d11.maxTessellationFactor=64;dxvk.sharpenMode=cas;dxvk.casSharpness=0.4;dxgi.preferMailboxMode=1;"
 }
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -500,8 +1049,20 @@ LOG_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/winnux/windows"
 mkdir -p "$LOG_DIR" 2>/dev/null || true
 RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/winnux-run.XXXXXXXX")" || exit 1
 SPLASH_PID=""
+CPU_GOVERNOR_CHANGED=0
+PICOM_WAS_RUNNING=0
+BAR_HIDDEN_FOR_GAME=0
 cleanup() {
     [ -n "$SPLASH_PID" ] && kill "$SPLASH_PID" 2>/dev/null || true
+    if [ "${CPU_GOVERNOR_CHANGED:-0}" -eq 1 ]; then
+        set_cpu_governor reset
+    fi
+    if [ "${PICOM_WAS_RUNNING:-0}" -eq 1 ]; then
+        pkill -USR2 -x picom 2>/dev/null || true
+    fi
+    if [ "${BAR_HIDDEN_FOR_GAME:-0}" -eq 1 ] && command -v polybar-msg >/dev/null 2>&1; then
+        polybar-msg cmd show >/dev/null 2>&1 || true
+    fi
     rm -f -- "$RUNTIME_DIR/stop" "$RUNTIME_DIR/opened" "$RUNTIME_DIR/paths"
     rmdir -- "$RUNTIME_DIR" 2>/dev/null || true
 }
@@ -741,35 +1302,70 @@ while true; do
 
     cd "$(dirname -- "$TARGET")" || exit 1
     FAILURE=""
+    # ──────────────────────────────────────────────────────────────────────────────
+    # Hardware-Aware GPU Selection
+    # ──────────────────────────────────────────────────────────────────────────────
     GPU_WRAPPER=()
     if [ -z "$GPU_OVERRIDE" ] && [ -n "${DRI_PRIME:-}${__NV_PRIME_RENDER_OFFLOAD:-}" ]; then
         printf 'Se conserva la selección gráfica del entorno.\n' >> "$LOG_FILE"
-    elif [ "$GPU_PREFERENCE" = dedicated ] && command -v switcherooctl >/dev/null 2>&1 &&
-       LC_ALL=C timeout 2 switcherooctl list 2>/dev/null | grep -Eq '^[[:space:]]*Default:[[:space:]]+no[[:space:]]*$'; then
-        GPU_WRAPPER=(switcherooctl launch)
-        printf 'Preferencia gráfica: GPU dedicada (switcheroo-control)\n' >> "$LOG_FILE"
-    elif [ "$GPU_PREFERENCE" != auto ] && [ -d /proc/driver/nvidia/gpus ]; then
-        GPU_WRAPPER=(env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia)
-        printf 'Preferencia gráfica: NVIDIA PRIME\n' >> "$LOG_FILE"
-    elif [ "$GPU_PREFERENCE" = dedicated ] && command -v vulkaninfo >/dev/null 2>&1 &&
-         mesa_gpu=$(LC_ALL=C timeout 3 vulkaninfo --summary 2>/dev/null | awk '
-            function adapter() {
-                if (type ~ /DISCRETE_GPU$/ && driver ~ /^(radv|anv|intel|nvk)$/ &&
-                    vendor ~ /^0x[[:xdigit:]]+$/ && device ~ /^0x[[:xdigit:]]+$/) {
-                    print substr(vendor, 3) ":" substr(device, 3); found=1
+    else
+        # Auto-detect best GPU based on hardware
+        GPU_VENDOR="$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('gpu_vendor','unknown'))")"
+        VRAM_MB="$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('vram_mb',0))")"
+        INTEGRATED="$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_integrated',0))")"
+
+        if [ "$GPU_PREFERENCE" = dedicated ] && command -v switcherooctl >/dev/null 2>&1 &&
+           LC_ALL=C timeout 2 switcherooctl list 2>/dev/null | grep -Eq '^[[:space:]]*Default:[[:space:]]+no[[:space:]]*$'; then
+            GPU_WRAPPER=(switcherooctl launch)
+            printf 'Preferencia gráfica: GPU dedicada (switcheroo-control)\n' >> "$LOG_FILE"
+        elif [ "$GPU_PREFERENCE" != auto ] && [ -d /proc/driver/nvidia/gpus ]; then
+            GPU_WRAPPER=(env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia)
+            printf 'Preferencia gráfica: NVIDIA PRIME\n' >> "$LOG_FILE"
+        elif [ "$GPU_PREFERENCE" = dedicated ] && command -v vulkaninfo >/dev/null 2>&1 &&
+             mesa_gpu=$(LC_ALL=C timeout 3 vulkaninfo --summary 2>/dev/null | awk '
+                function adapter() {
+                    if (type ~ /DISCRETE_GPU$/ && driver ~ /^(radv|anv|intel|nvk)$/ &&
+                        vendor ~ /^0x[[:xdigit:]]+$/ && device ~ /^0x[[:xdigit:]]+$/) {
+                        print substr(vendor, 3) ":" substr(device, 3); found=1
+                    }
                 }
-            }
-            /^GPU[0-9]+:/ {adapter(); if (found) exit; type=driver=vendor=device=""}
-            $1=="deviceType" {type=$3}
-            $1=="driverName" {driver=tolower($3)}
-            $1=="vendorID" {vendor=$3}
-            $1=="deviceID" {device=$3}
-            END {if (!found) adapter()}
-         ') && [ -n "$mesa_gpu" ]; then
-        GPU_WRAPPER=(env "DRI_PRIME=$mesa_gpu")
-        printf 'Preferencia gráfica: Mesa PRIME (%s)\n' "$mesa_gpu" >> "$LOG_FILE"
-    elif [ "$GPU_PREFERENCE" != auto ]; then
-        printf 'Preferencia gráfica: automática (sin GPU alternativa detectada)\n' >> "$LOG_FILE"
+                /^GPU[0-9]+:/ {adapter(); if (found) exit; type=driver=vendor=device=""}
+                $1=="deviceType" {type=$3}
+                $1=="driverName" {driver=tolower($3)}
+                $1=="vendorID" {vendor=$3}
+                $1=="deviceID" {device=$3}
+                END {if (!found) adapter()}
+             ') && [ -n "$mesa_gpu" ]; then
+            GPU_WRAPPER=(env "DRI_PRIME=$mesa_gpu")
+            printf 'Preferencia gráfica: Mesa PRIME (%s)\n' "$mesa_gpu" >> "$LOG_FILE"
+        elif [ "$GPU_PREFERENCE" = auto ] && [ "$INTEGRATED" -eq 1 ] && [ "$VRAM_MB" -lt 3000 ]; then
+            # Force integrated GPU for low-VRAM iGPU to avoid OOM
+            GPU_WRAPPER=(env DRI_PRIME=0)
+            printf 'Hardware: iGPU detectada (%d MB VRAM), usando GPU integrada para estabilidad\n' "$VRAM_MB" >> "$LOG_FILE"
+        elif [ "$GPU_PREFERENCE" = auto ] && [ "$VRAM_MB" -ge 6000 ] && [ "$INTEGRATED" -eq 0 ]; then
+            # Auto-select discrete for high-VRAM dGPU
+            if [ "$GPU_VENDOR" = "nvidia" ] && [ -d /proc/driver/nvidia/gpus ]; then
+                GPU_WRAPPER=(env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia)
+                printf 'Hardware: NVIDIA dGPU detectada (%d MB), usando PRIME\n' "$VRAM_MB" >> "$LOG_FILE"
+            elif [ "$GPU_VENDOR" = "amd" ] || [ "$GPU_VENDOR" = "intel" ]; then
+                mesa_gpu=$(LC_ALL=C timeout 3 vulkaninfo --summary 2>/dev/null | awk '
+                    function adapter() {
+                        if (type ~ /DISCRETE_GPU$/ && driver ~ /^(radv|anv|intel|nvk)$/ &&
+                            vendor ~ /^0x[[:xdigit:]]+$/ && device ~ /^0x[[:xdigit:]]+$/) {
+                            print substr(vendor, 3) ":" substr(device, 3); found=1
+                        }
+                    }
+                    /^GPU[0-9]+:/ {adapter(); if (found) exit; type=driver=vendor=device=""}
+                    $1=="deviceType" {type=$3}
+                    $1=="driverName" {driver=tolower($3)}
+                    $1=="vendorID" {vendor=$3}
+                    $1=="deviceID" {device=$3}
+                    END {if (!found) adapter()}
+                ') && [ -n "$mesa_gpu" ] && GPU_WRAPPER=(env "DRI_PRIME=$mesa_gpu") && printf 'Hardware: %s dGPU detectada (%d MB), usando DRI_PRIME=%s\n' "$GPU_VENDOR" "$VRAM_MB" "$mesa_gpu" >> "$LOG_FILE"
+            fi
+        elif [ "$GPU_PREFERENCE" != auto ]; then
+            printf 'Preferencia gráfica: automática (sin GPU alternativa detectada)\n' >> "$LOG_FILE"
+        fi
     fi
     DXVK_OPTIONS="${DXVK_CONFIG:-}"
     if [ "$SAVED_VSYNC" = off ]; then
@@ -784,8 +1380,8 @@ while true; do
            { [ "$SAVED_RENDERER" = auto ] && command -v mangohud >/dev/null 2>&1; }; then
             MANGOHUD_FPS_LIMIT="$SAVED_FPS"
         else
-            GPU_WRAPPER+=(env "DXVK_FRAME_RATE=$SAVED_FPS")
-            printf 'Límite solicitado a DXVK: %s FPS.\n' "$SAVED_FPS" >> "$LOG_FILE"
+            GPU_WRAPPER+=(env "DXVK_FRAME_RATE=$SAVED_FPS" "VKD3D_FRAME_RATE=$SAVED_FPS")
+            printf 'Límite solicitado a DXVK/VKD3D: %s FPS.\n' "$SAVED_FPS" >> "$LOG_FILE"
         fi
     fi
     if [ -n "$CAPTURE_MOTOR" ] && [ -n "$MANGOHUD_FPS_LIMIT" ]; then
@@ -796,13 +1392,32 @@ while true; do
     fi
 
     # ──────────────────────────────────────────────────────────────────────────────
-    # Thermal Profile — Gestión de temperatura y FPS según tipo de juego
+    # Thermal Profile — Gestión de temperatura y FPS según tipo de juego + HARDWARE
     # ──────────────────────────────────────────────────────────────────────────────
     THERMAL_PROFILE="balanced"
     if [ "$SAVED_CAT" = "juego" ]; then
-        THERMAL_PROFILE="$(detect_thermal_profile "$TARGET")"
+        # Detect game type for auto-profile
+        GAME_TYPE="balanced"
+        local name="$(basename "$TARGET" | tr '[:upper:]' '[:lower:]')"
+        if [[ "$name" =~ (valorant|cs2|csgo|overwatch|apex|warzone|fortnite|pubg|rocket.league|rainbow.six|r6s|quake|unreal.tournament|halo.infinite|destiny2|battlefield|bf2042|cod|call.of.duty|mw2|mw3|warzone2|dmz|tarkov|escape.from.tarkov) ]]; then
+            GAME_TYPE="competitive"
+        elif [[ "$name" =~ (cyberpunk|rdr2|witcher3|gta5|witcher|assassin|far.cry|metro.exodus|control|death.stranding|horizon|god.of.war|spider.man|days.gone|red.dead|shadow.of.the.tomb|tombraider|resident.evil|re4|re8|village|elden.ring|dark.souls|sekiro|bloodborne|hogwarts|starfield|baldur|diablo4) ]]; then
+            GAME_TYPE="aaa"
+        elif [[ "$name" =~ (minecraft|roblox|league|dota2|cs1.6|source|half.life|portal|team.fortress|left4dead|gmod|terraria|stardew|factorio|rimworld|kenshi|mount.and.blade|project.zomboid|7.days|the.forest|raft|valheim|deep.rock|gtfo|phasmophobia|among.us|fall.guys|hollow|celeste|hades) ]]; then
+            GAME_TYPE="indie"
+        elif [[ "$name" =~ (speed|nfsmw|gta_sa|age2|warcraft|starcraft|counter-strike|hl.exe|hl2|doom|quake|duke|blood|shadow.warrior|rise.triad) ]]; then
+            GAME_TYPE="legacy"
+        fi
+
+        # Use hardware-aware auto profile if saved is "auto" or "balanced"
+        if [ "$SAVED_THERMAL" = "auto" ] || [ "$SAVED_THERMAL" = "balanced" ]; then
+            THERMAL_PROFILE="$(auto_thermal_profile "$HW_JSON" "$GAME_TYPE")"
+        else
+            THERMAL_PROFILE="$SAVED_THERMAL"
+        fi
         setup_thermal_management "$THERMAL_PROFILE"
-        printf 'Perfil térmico: %s (FPS cap: %s).\n' "$THERMAL_PROFILE" "${DXVK_FRAME_RATE:-0}" >> "$LOG_FILE"
+        CPU_GOVERNOR_CHANGED=1
+        printf 'Perfil térmico: %s (juego: %s, HW score: %s, FPS cap: %s).\n' "$THERMAL_PROFILE" "$GAME_TYPE" "$HW_SCORE" "${DXVK_FRAME_RATE:-0}" >> "$LOG_FILE"
     fi
 
     # ──────────────────────────────────────────────────────────────────────────────
@@ -884,24 +1499,54 @@ while true; do
     fi
 
     # ──────────────────────────────────────────────────────────────────────────────
-    # FSR (FidelityFX Super Resolution) — Upscaling para ganar FPS en GPUs débiles
+    # FSR (FidelityFX Super Resolution) — Auto + Manual Upscaling para ganar FPS
     # ──────────────────────────────────────────────────────────────────────────────
     FSR_MODE="${SAVED_FSR:-0}"
-    if [ "$SAVED_CAT" = "juego" ] && [ "$FSR_MODE" != "0" ] && [ "$SAVED_RENDERER" = "dxvk" ]; then
-        setup_fsr_env "$FSR_MODE"
-        printf 'FSR activado: modo %s (calidad→rendimiento).\n' "$FSR_MODE" >> "$LOG_FILE"
+    if [ "$SAVED_CAT" = "juego" ] && [ "$SAVED_RENDERER" = "dxvk" ]; then
+        # Auto-enable FSR on low-end hardware
+        VRAM_MB="$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('vram_mb',0))")"
+        INTEGRATED="$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('is_integrated',0))")"
+        RAM_MB="$(python3 -c "import json,sys; hw=json.loads('$HW_JSON'); print(hw.get('ram_mb',0))")"
+        HW_PROFILE="$WINNUX_HW_PROFILE"
+        if [ "$FSR_MODE" = "0" ] || [ "$FSR_MODE" = "auto" ]; then
+            case "$HW_PROFILE" in
+                ultra-low-end)
+                    FSR_MODE="4"  # Ultra Performance (2.0x)
+                    printf 'FSR AUTO: Ultra-low-end (%d MB VRAM, %d MB RAM) → FSR Ultra Performance (mode 4)\n' "$VRAM_MB" "$RAM_MB" >> "$LOG_FILE"
+                    ;;
+                low-end)
+                    FSR_MODE="3"  # Performance (1.7x)
+                    printf 'FSR AUTO: Low-end (%d MB VRAM, %d MB RAM) → FSR Performance (mode 3)\n' "$VRAM_MB" "$RAM_MB" >> "$LOG_FILE"
+                    ;;
+                legacy)
+                    FSR_MODE="4"  # Ultra Performance
+                    printf 'FSR AUTO: Legacy CPU (%d MB VRAM) → FSR Ultra Performance (mode 4)\n' "$VRAM_MB" >> "$LOG_FILE"
+                    ;;
+                *)
+                    if [ "$INTEGRATED" -eq 1 ] || [ "$VRAM_MB" -lt 4000 ]; then
+                        FSR_MODE="3"
+                        printf 'FSR AUTO: Hardware modesto (%d MB VRAM, integrated=%d) → FSR Performance (mode 3)\n' "$VRAM_MB" "$INTEGRATED" >> "$LOG_FILE"
+                    elif [ "$VRAM_MB" -lt 6000 ]; then
+                        FSR_MODE="2"
+                        printf 'FSR AUTO: Hardware medio (%d MB VRAM) → FSR Balanced (mode 2)\n' "$VRAM_MB" >> "$LOG_FILE"
+                    fi
+                    ;;
+            esac
+        fi
+        if [ "$FSR_MODE" != "0" ] && [ "$FSR_MODE" != "auto" ]; then
+            setup_fsr_env "$FSR_MODE"
+            printf 'FSR activado: modo %s (calidad→rendimiento).\n' "$FSR_MODE" >> "$LOG_FILE"
+        fi
     fi
 
+    # Thermal management y CPU Governor ya aplicados arriba para juegos.
+
     # ──────────────────────────────────────────────────────────────────────────────
-    # CPU Governor — Forzar performance durante gaming
+    # Input Device Stability - Evita bugs de mouse en juegos
     # ──────────────────────────────────────────────────────────────────────────────
     if [ "$SAVED_CAT" = "juego" ]; then
-        # Usar perfil térmico guardado en lugar de solo performance
-        THERMAL_PROFILE="${SAVED_THERMAL:-balanced}"
-        setup_thermal_management "$THERMAL_PROFILE"
-        printf 'Perfil térmico: %s (FPS cap: %s).\n' "$THERMAL_PROFILE" "${DXVK_FRAME_RATE:-0}" >> "$LOG_FILE"
-        # Restaurar governor al salir
-        trap 'set_cpu_governor reset' EXIT
+        setup_input_stability
+        printf 'Estabilidad de input (mouse/raw) aplicada.\n' >> "$LOG_FILE"
     fi
 
     # ──────────────────────────────────────────────────────────────────────────────
@@ -911,55 +1556,53 @@ while true; do
         # Guardar estado actual de picom
         if pgrep -x picom >/dev/null; then
             PICOM_WAS_RUNNING=1
-            pkill -x picom 2>/dev/null
-            printf 'Compositor (Picom) detenido para gaming.\n' >> "$LOG_FILE"
-            trap 'sleep 0.5; picom --config ~/.config/winnux/picom/picom.conf --backend glx -b 2>/dev/null || true' EXIT
+            # No matar picom si está gestionando la ventana del juego (unredir-if-possible lo hace solo)
+            # Solo desactivar efectos pesados vía señal
+            pkill -USR1 -x picom 2>/dev/null || true
+            printf 'Compositor (Picom) señalado para gaming (unredir-if-possible activo).\n' >> "$LOG_FILE"
         else
             PICOM_WAS_RUNNING=0
         fi
     fi
 
     # ──────────────────────────────────────────────────────────────────────────────
-    # CAS (Contrast Adaptive Sharpening) — Nitidez sin costo de rendimiento
+    # CAS (Contrast Adaptive Sharpening) — Hardware-Profile + FSR Aware Strength
     # ──────────────────────────────────────────────────────────────────────────────
     CAS_STRENGTH="0.4"
     if [ -f "$HOME/.config/winnux/state.conf" ]; then
-        CAS_STRENGTH=$(grep '^CAS_STRENGTH=' "$HOME/.config/winnux/state.conf" | cut -d'=' -f2 | tr -d '"'"'")
+        cas_val=$(grep '^CAS_STRENGTH=' "$HOME/.config/winnux/state.conf" | cut -d'=' -f2 | tr -d '"'"'" || true)
+        [ -n "$cas_val" ] && CAS_STRENGTH="$cas_val"
     fi
     if [ "$SAVED_CAT" = "juego" ] && [ "$SAVED_RENDERER" = "dxvk" ]; then
+        # Auto-adjust CAS for FSR upscaling + hardware profile
+        HW_PROFILE="$WINNUX_HW_PROFILE"
+        if [ "$FSR_MODE" != "0" ] && [ "$FSR_MODE" != "auto" ]; then
+            case "$FSR_MODE" in
+                1) CAS_STRENGTH="0.3" ;;  # Quality - less sharpening needed
+                2) CAS_STRENGTH="0.35" ;; # Balanced
+                3) CAS_STRENGTH="0.45" ;; # Performance - more sharpening
+                4) CAS_STRENGTH="0.5" ;;  # Ultra Performance - max sharpening
+            esac
+        fi
+        # Boost CAS on low-end for clarity at low resolutions
+        case "$HW_PROFILE" in
+            ultra-low-end) CAS_STRENGTH=$(python3 -c "print(min(0.6, float('$CAS_STRENGTH') + 0.1))") ;;
+            low-end) CAS_STRENGTH=$(python3 -c "print(min(0.5, float('$CAS_STRENGTH') + 0.05))") ;;
+            legacy) CAS_STRENGTH=$(python3 -c "print(min(0.55, float('$CAS_STRENGTH') + 0.1))") ;;
+        esac
         setup_cas_env "$CAS_STRENGTH"
-        printf 'CAS (Sharpening) activado: strength=%s.\n' "$CAS_STRENGTH" >> "$LOG_FILE"
+        printf 'CAS (Sharpening) activado: strength=%s (FSR mode: %s, HW profile: %s).\n' "$CAS_STRENGTH" "$FSR_MODE" "$HW_PROFILE" >> "$LOG_FILE"
     fi
 
-    # ──────────────────────────────────────────────────────────────────────────────
-    # Wine/DXVK Environment — Optimizaciones por tipo de API gráfica detectada
-    # ──────────────────────────────────────────────────────────────────────────────
-    GAME_API="unknown"
-    case "$SAVED_RENDERER" in
-        dxvk)
-            if command -v objdump >/dev/null 2>&1; then
-                dlls=$(objdump -p "$TARGET" 2>/dev/null | grep "DLL Name:" | tr '[:upper:]' '[:lower:]')
-                if echo "$dlls" | grep -q "d3d12.dll"; then GAME_API="dx12"
-                elif echo "$dlls" | grep -q "d3d11.dll"; then GAME_API="dx11"
-                elif echo "$dlls" | grep -q "d3d9.dll"; then GAME_API="dx9"
-                elif echo "$dlls" | grep -q "vulkan-1.dll"; then GAME_API="vulkan"
-                elif echo "$dlls" | grep -q "opengl32.dll"; then GAME_API="opengl"
-                fi
-            fi
-            ;;
-        wine-d3d12) GAME_API="dx12" ;;
-        wined3d|wined3d-dxvk) GAME_API="dx11" ;;
-        wine) GAME_API="opengl" ;;
-    esac
-    setup_wine_environment "$SAVED_RENDERER" "$GAME_API"
-    printf 'Wine env: renderer=%s, api=%s.\n' "$SAVED_RENDERER" "$GAME_API" >> "$LOG_FILE"
+    # Wine/DXVK Environment ya configurado arriba para $SAVED_RENDERER ($GAME_API).
 
     # ──────────────────────────────────────────────────────────────────────────────
     # Optimizaciones de renderizado Vulkan/DXVK/VKD3D por GPU vendor
     # ──────────────────────────────────────────────────────────────────────────────
     RENDER_OPTS="on"
     if [ -f "$HOME/.config/winnux/state.conf" ]; then
-        RENDER_OPTS=$(grep '^RENDER_OPTS=' "$HOME/.config/winnux/state.conf" | cut -d'=' -f2 | tr -d '"'"'")
+        render_val=$(grep '^RENDER_OPTS=' "$HOME/.config/winnux/state.conf" | cut -d'=' -f2 | tr -d '"'"'" || true)
+        [ -n "$render_val" ] && RENDER_OPTS="$render_val"
     fi
     GPU_VENDOR="$(detect_gpu_vendor)"
     if [ "$SAVED_CAT" = "juego" ] && [ "$RENDER_OPTS" = "on" ] && [ "$SAVED_RENDERER" != "wine" ] && [ "$SAVED_RENDERER" != "wined3d" ] && [ "$SAVED_RENDERER" != "wined3d-dxvk" ]; then
@@ -1016,7 +1659,6 @@ while true; do
         BAR_HIDDEN_FOR_GAME=0
         if [ "$SAVED_CAT" = "juego" ] && command -v polybar-msg >/dev/null 2>&1; then
             polybar-msg cmd hide >/dev/null 2>&1 && BAR_HIDDEN_FOR_GAME=1 || true
-            trap 'polybar-msg cmd show >/dev/null 2>&1 || true' EXIT
         fi
         printf 'Iniciando archivo con Wine.\n' >> "$LOG_FILE"
         launch_args=("${APP_ARGS[@]}")
@@ -1062,7 +1704,7 @@ while true; do
         RC=$?
         if [ "$BAR_HIDDEN_FOR_GAME" -eq 1 ]; then
             polybar-msg cmd show >/dev/null 2>&1 || true
-            trap - EXIT
+            BAR_HIDDEN_FOR_GAME=0
         fi
     fi
 

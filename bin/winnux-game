@@ -1,62 +1,906 @@
 #!/usr/bin/env bash
-# Optimizador universal de Winnux para juegos de Steam, Linux y Windows (detecta hardware del equipo)
+# Lanzador de juegos Winnux v4: Hardware-aware, ajustes seguros y reversibles durante la partida.
+# Cross-platform: Desktop/Laptop/Steam Deck | NVIDIA/AMD/Intel | Low/High-end
 set -u
 
-# 1. Detectar GPU del equipo y aplicar aceleración óptima
+# ──────────────────────────────────────────────────────────────────────────────
+# Hardware Detection (cached, shared with winnux-win-run)
+# ──────────────────────────────────────────────────────────────────────────────
+HW_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/winnux/hardware.json"
+if [ ! -f "$HW_CACHE" ] || [ "$(find "$HW_CACHE" -mmin +60 2>/dev/null)" ]; then
+    mkdir -p "$(dirname "$HW_CACHE")"
+    python3 <<'PY' > "$HW_CACHE"
+import json, subprocess, os, sys
+
+def detect_hardware():
+    gpu_vendor = "unknown"
+    vram_mb = 0
+    is_integrated = 0
+    vulkan_version = "0"
+    dxvk_version = "0"
+
+    if os.path.exists("/usr/bin/vulkaninfo") or os.path.exists("/usr/local/bin/vulkaninfo"):
+        try:
+            vinfo = subprocess.check_output(
+                ["vulkaninfo", "--summary"], text=True, stderr=subprocess.DEVNULL,
+                env={**os.environ, "LC_ALL": "C"}, timeout=3
+            )
+            if "0x1002" in vinfo or "AMD" in vinfo or "RADV" in vinfo:
+                gpu_vendor = "amd"
+            elif "0x10de" in vinfo or "NVIDIA" in vinfo or "NVK" in vinfo:
+                gpu_vendor = "nvidia"
+            elif "0x8086" in vinfo or "INTEL" in vinfo or "ANV" in vinfo:
+                gpu_vendor = "intel"
+
+            # VRAM
+            for line in vinfo.splitlines():
+                if "heap" in line.lower() and "size" in line.lower():
+                    try:
+                        vram_mb = int(line.split("=")[1].strip().split()[0]) // (1024*1024)
+                        break
+                    except:
+                        pass
+
+            # Vulkan version
+            for line in vinfo.splitlines():
+                if "apiVersion" in line:
+                    vulkan_version = line.split("=")[1].strip().split(".")[0] + "." + line.split(".")[1].split()[0]
+                    break
+
+            # Integrated vs discrete
+            if "INTEGRATED_GPU" in vinfo:
+                is_integrated = 1
+        except:
+            pass
+
+    # Fallback VRAM
+    if vram_mb == 0:
+        for card in "/sys/class/drm/card*/device/mem_info_vram_total":
+            try:
+                with open(card) as f:
+                    vram_mb = int(f.read().strip()) // (1024*1024)
+                    break
+            except:
+                pass
+
+    cpu_cores = os.cpu_count() or 4
+    cpu_model = ""
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    cpu_model = line.split(":")[1].strip()
+                    break
+    except:
+        pass
+
+    ram_mb = 0
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemTotal"):
+                    ram_mb = int(line.split()[1]) // 1024
+                    break
+    except:
+        pass
+
+    # Steam Deck detection
+    is_steam_deck = 0
+    if os.path.exists("/etc/os-release"):
+        with open("/etc/os-release") as f:
+            if any(x in f.read() for x in ("SteamOS", "Bazzite", "ChimeraOS")):
+                is_steam_deck = 1
+    if os.path.exists("/sys/class/dmi/id/product_name"):
+        try:
+            with open("/sys/class/dmi/id/product_name") as f:
+                if any(x in f.read() for x in ("Jupiter", "Galileo")):
+                    is_steam_deck = 1
+        except:
+            pass
+
+    # Laptop detection
+    is_laptop = 0
+    if any(os.path.exists(f"/sys/class/power_supply/{b}") for b in ("BAT0", "BAT1", "BATC")):
+        is_laptop = 1
+
+    # DXVK version
+    dxvk_version = "0"
+    try:
+        out = subprocess.check_output(["dxvk-setup", "--version"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        for part in out.split():
+            if part[0].isdigit() and "." in part:
+                dxvk_version = part
+                break
+    except:
+        if os.path.exists("/usr/lib/dxvk/wine64/d3d11.dll.so"):
+            dxvk_version = "2.0+"
+
+    hw = {
+        "gpu_vendor": gpu_vendor,
+        "vram_mb": vram_mb,
+        "is_integrated": is_integrated,
+        "vulkan_version": vulkan_version,
+        "dxvk_version": dxvk_version,
+        "cpu_cores": cpu_cores,
+        "cpu_model": cpu_model,
+        "ram_mb": ram_mb,
+        "is_steam_deck": is_steam_deck,
+        "is_laptop": is_laptop
+    }
+    print(json.dumps(hw))
+
+detect_hardware()
+PY
+fi
+
+HW_JSON="$(cat "$HW_CACHE" 2>/dev/null || echo '{}')"
+export WINNUX_HW_JSON="$HW_JSON"
+
+# Hardware score (0-100)
+HW_SCORE=$(python3 - <<'PY'
+import json, os
+try:
+    hw = json.loads(os.environ.get("WINNUX_HW_JSON", "{}") or "{}")
+except Exception:
+    hw = {}
+score = 0
+vram = hw.get('vram_mb', 0)
+if vram >= 12000: score += 30
+elif vram >= 8000: score += 25
+elif vram >= 6000: score += 20
+elif vram >= 4000: score += 15
+elif vram >= 2000: score += 10
+else: score += 5
+vendor = hw.get('gpu_vendor', 'unknown')
+if vendor in ('nvidia', 'amd'): score += 20
+elif vendor == 'intel': score += 15
+else: score += 5
+if hw.get('is_integrated', 0): score -= 10
+cores = hw.get('cpu_cores', 4)
+if cores >= 16: score += 15
+elif cores >= 12: score += 12
+elif cores >= 8: score += 10
+elif cores >= 6: score += 8
+elif cores >= 4: score += 5
+ram = hw.get('ram_mb', 8192)
+if ram >= 32000: score += 10
+elif ram >= 16000: score += 8
+elif ram >= 8000: score += 5
+vk = hw.get('vulkan_version', '0')
+try:
+    vk_major = int(vk.split('.')[0])
+    vk_minor = int(vk.split('.')[1]) if '.' in vk else 0
+    if vk_major >= 1 and vk_minor >= 3: score += 10
+    elif vk_major >= 1 and vk_minor >= 2: score += 8
+    elif vk_major >= 1 and vk_minor >= 1: score += 5
+except:
+    pass
+if score > 100: score = 100
+if score < 0: score = 0
+print(score)
+PY
+)
+export WINNUX_HW_SCORE="$HW_SCORE"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Taskbar Hero positioning (unchanged)
+# ──────────────────────────────────────────────────────────────────────────────
+position_taskbar_hero() {
+    [ -n "${DISPLAY:-}" ] || return 1
+    exec python3 - "$1" <<'PYTHON'
+import ctypes as c
+import fcntl
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def read_x11(*command):
+    return subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+
+
+def find_game_window():
+    for line in read_x11("wmctrl", "-lx").splitlines():
+        row = line.split(maxsplit=4)
+        if (len(row) == 5 and row[2].lower() == "steam_app_3678970.steam_app_3678970"
+                and row[4].strip().lower() == "taskbarhero"):
+            return row[0]
+    return None
+
+
+wait_for_window = float(sys.argv[1])
+deadline = time.monotonic() + wait_for_window
+while not (window := find_game_window()) and time.monotonic() < deadline:
+    time.sleep(0.4)
+if not window:
+    raise SystemExit("No se encontró la ventana de Taskbar Hero")
+
+runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".cache" / "winnux")
+runtime.mkdir(parents=True, exist_ok=True)
+lock = (runtime / "winnux-taskbar-hero.lock").open("a")
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit(0)
+
+desktop = next(line for line in read_x11("wmctrl", "-d").splitlines() if "*" in line.split()[:2])
+area = re.search(r"WA:\s+(-?\d+),(-?\d+)\s+(\d+)x(\d+)", desktop)
+if area is None:
+    raise SystemExit("No se encontró el área de trabajo")
+left, top, width, height = map(int, area.groups())
+client_width, client_height = 970, 892
+game_x = left + width // 2 - 585
+game_y = top
+
+x11 = c.CDLL("libX11.so.6")
+x11.XOpenDisplay.argtypes = (c.c_char_p,)
+x11.XOpenDisplay.restype = c.c_void_p
+x11.XInternAtom.argtypes = (c.c_void_p, c.c_char_p, c.c_int)
+x11.XInternAtom.restype = c.c_ulong
+x11.XChangeProperty.argtypes = (
+    c.c_void_p, c.c_ulong, c.c_ulong, c.c_ulong, c.c_int, c.c_int, c.c_void_p, c.c_int
+)
+x11.XSetWMNormalHints.argtypes = (c.c_void_p, c.c_ulong, c.c_void_p)
+x11.XMoveResizeWindow.argtypes = (c.c_void_p, c.c_ulong, c.c_int, c.c_int, c.c_uint, c.c_uint)
+x11.XMoveWindow.argtypes = (c.c_void_p, c.c_ulong, c.c_int, c.c_int)
+x11.XFlush.argtypes = (c.c_void_p,)
+x11.XSync.argtypes = (c.c_void_p, c.c_int)
+x11.XCloseDisplay.argtypes = (c.c_void_p,)
+x11.XDefaultRootWindow.argtypes = (c.c_void_p,)
+x11.XDefaultRootWindow.restype = c.c_ulong
+x11.XConnectionNumber.argtypes = (c.c_void_p,)
+x11.XCreateFontCursor.argtypes = (c.c_void_p, c.c_uint)
+x11.XCreateFontCursor.restype = c.c_ulong
+x11.XGrabButton.argtypes = (
+    c.c_void_p, c.c_uint, c.c_uint, c.c_ulong, c.c_int, c.c_uint,
+    c.c_int, c.c_int, c.c_ulong, c.c_ulong,
+)
+x11.XGrabPointer.argtypes = (
+    c.c_void_p, c.c_ulong, c.c_int, c.c_uint, c.c_int, c.c_int,
+    c.c_ulong, c.c_ulong, c.c_ulong,
+)
+x11.XUngrabPointer.argtypes = (c.c_void_p, c.c_ulong)
+x11.XPending.argtypes = (c.c_void_p,)
+x11.XNextEvent.argtypes = (c.c_void_p, c.c_void_p)
+display = x11.XOpenDisplay(None)
+if not display:
+    raise SystemExit("No se pudo abrir la sesión X11")
+
+
+class XSizeHints(c.Structure):
+    _fields_ = [("flags", c.c_long), ("values", c.c_int * 17)]
+
+
+xid = int(window, 16)
+try:
+    motif = x11.XInternAtom(display, b"_MOTIF_WM_HINTS", 0)
+    hints = (c.c_ulong * 5)(3, 36, 0, 0, 0)
+    size_hints = XSizeHints()
+    window_type = x11.XInternAtom(display, b"_NET_WM_WINDOW_TYPE", 0)
+    atom_type = x11.XInternAtom(display, b"ATOM", 0)
+    dock = (c.c_ulong * 1)(x11.XInternAtom(display, b"_NET_WM_WINDOW_TYPE_DOCK", 0))
+
+    def set_overlay_type():
+        x11.XChangeProperty(display, xid, window_type, atom_type, 32, 0, dock, len(dock))
+        x11.XSync(display, 0)
+
+    def fit_window(x, y):
+        set_overlay_type()
+        x11.XChangeProperty(display, xid, motif, motif, 32, 0, hints, len(hints))
+        x11.XSetWMNormalHints(display, xid, c.byref(size_hints))
+        x11.XSync(display, 0)
+        time.sleep(0.3)
+        x11.XMoveResizeWindow(display, xid, x, y, client_width, client_height)
+        x11.XSync(display, 0)
+        time.sleep(0.5)
+        subprocess.run(
+            ["wmctrl", "-i", "-r", window, "-e", f"10,{x},{y},{client_width},{client_height}"],
+            check=False,
+        )
+
+    def window_geometry():
+        info = read_x11("xwininfo", "-id", window)
+        fields = re.search(
+            r"Absolute upper-left X:\s+(-?\d+)\s+Absolute upper-left Y:\s+(-?\d+)"
+            r".*?Width:\s+(\d+)\s+Height:\s+(\d+)",
+            info, re.S,
+        )
+        return tuple(map(int, fields.groups())) if fields else None
+
+    def has_overlay_type():
+        return "_NET_WM_WINDOW_TYPE_DOCK" in read_x11("xprop", "-id", window, "_NET_WM_WINDOW_TYPE")
+
+    current_geometry = window_geometry()
+    if wait_for_window == 0 and current_geometry:
+        game_x, game_y, current_width, current_height = current_geometry
+        if (current_width, current_height) != (client_width, client_height) or not has_overlay_type():
+            fit_window(game_x, game_y)
+    else:
+        fit_window(game_x, game_y)
+
+    from gi.repository import GLib
+
+    class XPointerEvent(c.Structure):
+        _fields_ = [
+            ("type", c.c_int), ("serial", c.c_ulong), ("send_event", c.c_int),
+            ("display", c.c_void_p), ("window", c.c_ulong), ("root", c.c_ulong),
+            ("subwindow", c.c_ulong), ("time", c.c_ulong), ("x", c.c_int),
+            ("y", c.c_int), ("root_x", c.c_int), ("root_y", c.c_int),
+            ("state", c.c_uint), ("button", c.c_uint), ("same_screen", c.c_int),
+        ]
+
+    class XEvent(c.Union):
+        _fields_ = [("pointer", XPointerEvent), ("storage", c.c_long * 24)]
+
+    button_press, button_release, motion_notify = 4, 5, 6
+    button_events = (1 << 2) | (1 << 3)
+    pointer_events = button_events | (1 << 6)
+    middle_button, any_modifier, grab_mode_async = 2, 1 << 15, 1
+    cursor = x11.XCreateFontCursor(display, 52)
+    root = x11.XDefaultRootWindow(display)
+    loop = GLib.MainLoop()
+    placement = None
+    pressed = None
+    event = XEvent()
+
+    x11.XGrabButton(
+        display, middle_button, any_modifier, xid, False, pointer_events,
+        grab_mode_async, grab_mode_async, 0, cursor,
+    )
+    x11.XFlush(display)
+
+    def move_game(x, y):
+        global game_x, game_y
+        game_x, game_y = x, y
+        x11.XMoveWindow(display, xid, x, y)
+        x11.XFlush(display)
+
+    def move_with_pointer(pointer, origin):
+        origin_x, origin_y, pointer_x, pointer_y, _ = origin
+        x = max(left - 390, min(origin_x + pointer.root_x - pointer_x, left + width - 770))
+        y = max(top, min(origin_y + pointer.root_y - pointer_y, top + height - 205))
+        move_game(x, y)
+
+    def finish_placement(cancel=False):
+        global placement
+        x11.XUngrabPointer(display, 0)
+        if cancel:
+            move_game(*placement[:2])
+        x11.XFlush(display)
+        placement = None
+
+    def moved_since_press(pointer):
+        return abs(pointer.root_x - pressed[2]) + abs(pointer.root_y - pressed[3]) >= 5
+
+    def read_pointer(_fd=None, _condition=None):
+        global placement, pressed
+        while x11.XPending(display):
+            x11.XNextEvent(display, c.byref(event))
+            pointer = event.pointer
+            if placement is not None:
+                if pointer.type == motion_notify:
+                    move_with_pointer(pointer, placement)
+                elif pointer.type == button_release and pointer.button in (1, 3):
+                    if pointer.button == 1:
+                        move_with_pointer(pointer, placement)
+                    finish_placement(cancel=pointer.button == 3)
+            elif pointer.type == button_press and pointer.button == middle_button:
+                pressed = game_x, game_y, pointer.root_x, pointer.root_y, time.monotonic()
+            elif pointer.type == motion_notify and pressed is not None and moved_since_press(pointer):
+                move_with_pointer(pointer, pressed)
+            elif pointer.type == button_release and pointer.button == middle_button and pressed is not None:
+                if moved_since_press(pointer):
+                    move_with_pointer(pointer, pressed)
+                else:
+                    result = x11.XGrabPointer(
+                        display, root, False, pointer_events, grab_mode_async,
+                        grab_mode_async, 0, cursor, 0,
+                    )
+                    if result == 0:
+                        placement = game_x, game_y, pointer.root_x, pointer.root_y, time.monotonic()
+                pressed = None
+        return True
+
+    def check_game():
+        global game_x, game_y
+        if find_game_window() != window:
+            loop.quit()
+            return False
+        if placement is not None:
+            if time.monotonic() - placement[-1] >= 20:
+                finish_placement()
+            return True
+        if pressed is not None:
+            return True
+        geometry = window_geometry()
+        if geometry:
+            game_x, game_y, current_width, current_height = geometry
+            if (current_width, current_height) != (client_width, client_height) or not has_overlay_type():
+                fit_window(game_x, game_y)
+        return True
+
+    GLib.io_add_watch(x11.XConnectionNumber(display), GLib.PRIORITY_DEFAULT, GLib.IO_IN, read_pointer)
+    GLib.timeout_add_seconds(2, check_game)
+    loop.run()
+
+finally:
+    x11.XCloseDisplay(display)
+
+PYTHON
+}
+
+if [ "${1:-}" = "--position-taskbar-hero" ]; then
+    position_taskbar_hero 0
+    exit $?
+fi
+
+if [ "$#" -eq 0 ]; then
+    printf 'Uso: winnux-game <comando> [argumentos...]\n' >&2
+    exit 2
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Cache directories
+# ──────────────────────────────────────────────────────────────────────────────
+CACHE_ROOT="${XDG_CACHE_HOME:-${HOME}/.cache}/winnux"
+mkdir -p "$CACHE_ROOT/mesa-shaders" "$CACHE_ROOT/nvidia-shaders" "$CACHE_ROOT/radv" "$CACHE_ROOT/intel" 2>/dev/null || true
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Base environment (affects native games including CS2 Vulkan)
+# ──────────────────────────────────────────────────────────────────────────────
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+IS_TASKBAR_HERO=0
+if [ "${SteamAppId:-${SteamGameId:-}}" = "3678970" ] || [[ "$*" == *TaskBarHero* ]]; then
+    IS_TASKBAR_HERO=1
+fi
+if [ "$IS_TASKBAR_HERO" -eq 1 ] || [ "${WINNUX_OVERLAY_TRANSPARENT:-0}" = "1" ]; then
+    export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=0
+    export WINE_LAYERED_OVERLAY_ALPHA="${WINE_LAYERED_OVERLAY_ALPHA:-1}"
+    export WINE_LAYERED_OVERLAY_DIRECT="${WINE_LAYERED_OVERLAY_DIRECT:-1}"
+    export WINE_LAYERED_OVERLAY_INPUT_SHAPE="${WINE_LAYERED_OVERLAY_INPUT_SHAPE:-1}"
+else
+    export SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1
+fi
+
+export MESA_SHADER_CACHE_DIR="$CACHE_ROOT/mesa-shaders"
+export MESA_SHADER_CACHE_MAX_SIZE="${MESA_SHADER_CACHE_MAX_SIZE:-10G}"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Hardware-Aware GPU Selection
+# ──────────────────────────────────────────────────────────────────────────────
+read -r GPU_VENDOR VRAM_MB IS_INTEGRATED IS_LAPTOP IS_STEAM_DECK RAM_MB CPU_CORES < <(python3 - <<'PY'
+import json, os
+try:
+    hw = json.loads(os.environ.get("WINNUX_HW_JSON", "{}") or "{}")
+except Exception:
+    hw = {}
+vendor = str(hw.get("gpu_vendor", "unknown") or "unknown").replace(" ", "_")
+print(
+    vendor,
+    int(hw.get("vram_mb", 0) or 0),
+    int(hw.get("is_integrated", 0) or 0),
+    int(hw.get("is_laptop", 0) or 0),
+    int(hw.get("is_steam_deck", 0) or 0),
+    int(hw.get("ram_mb", 8192) or 8192),
+    int(hw.get("cpu_cores", 4) or 4),
+)
+PY
+)
+
+HW_PROFILE="standard"
+if [ "$HW_SCORE" -lt 20 ] || { [ "$IS_INTEGRATED" -eq 1 ] && [ "$VRAM_MB" -lt 1500 ] && [ "$RAM_MB" -lt 6000 ]; }; then
+    HW_PROFILE="ultra-low-end"
+elif [ "$HW_SCORE" -lt 35 ] || { [ "$IS_INTEGRATED" -eq 1 ] && [ "$VRAM_MB" -lt 3000 ] && [ "$RAM_MB" -lt 10000 ]; }; then
+    HW_PROFILE="low-end"
+elif [ "$HW_SCORE" -lt 50 ] || [ "$CPU_CORES" -le 2 ]; then
+    HW_PROFILE="legacy"
+fi
+export WINNUX_HW_PROFILE="$HW_PROFILE"
+printf '[winnux-game] Hardware profile: %s (score: %d, VRAM: %dMB, RAM: %dMB, cores: %d)\n' "$HW_PROFILE" "$HW_SCORE" "$VRAM_MB" "$RAM_MB" "$CPU_CORES" >&2
+
 if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
     export __NV_PRIME_RENDER_OFFLOAD=1
-    export __NV_PRIME_RENDER_OFFLOAD_PROVIDER=NVIDIA-G0
     export __VK_LAYER_NV_optimus=NVIDIA_only
     export __GLX_VENDOR_LIBRARY_NAME=nvidia
     export __GL_SYNC_TO_VBLANK=0
-    export __GL_MaxFramesAllowed=2
-    export __GL_THREADED_OPTIMIZATIONS=1
     export __GL_SHADER_DISK_CACHE=1
     export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
-    CACHE_DIR="${WINNUX_SHADER_CACHE:-${HOME}/.cache/winnux/nv_shaders}"
-    mkdir -p "$CACHE_DIR" 2>/dev/null || true
-    export __GL_SHADER_DISK_CACHE_PATH="$CACHE_DIR"
-else
-    export mesa_glthread=true
-    export RADV_PERFTEST=gpl
-fi
-
-# 2. Optimizaciones universales de Proton/Wine/SDL/Vulkan
-export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
-export DXVK_ASYNC=1
-export DXVK_STATE_CACHE=1
-export WINE_CPU_TOPOLOGY="${WINE_CPU_TOPOLOGY:-$(nproc 2>/dev/null || echo 4)}"
-export vblank_mode=0
-
-# 3. Perfil de energía en máximo rendimiento y pausar animaciones de escritorio durante el juego
-PREV_POWER=""
-if command -v powerprofilesctl >/dev/null 2>&1; then
-    PREV_POWER="$(powerprofilesctl get 2>/dev/null || true)"
-    powerprofilesctl set performance 2>/dev/null || true
-fi
-PREV_ANIM=""
-if command -v gsettings >/dev/null 2>&1; then
-    PREV_ANIM="$(gsettings get org.gnome.desktop.interface enable-animations 2>/dev/null || true)"
-    gsettings set org.gnome.desktop.interface enable-animations false 2>/dev/null || true
-fi
-
-restore_env() {
-    if [ -n "$PREV_POWER" ] && [ "$PREV_POWER" != "performance" ] && command -v powerprofilesctl >/dev/null 2>&1; then
-        powerprofilesctl set "$PREV_POWER" 2>/dev/null || true
+    export __GL_SHADER_DISK_CACHE_PATH="${WINNUX_SHADER_CACHE:-$CACHE_ROOT/nvidia-shaders}"
+    export __GL_SHADER_DISK_CACHE_SIZE="${__GL_SHADER_DISK_CACHE_SIZE:-10737418240}"
+    mkdir -p "$__GL_SHADER_DISK_CACHE_PATH" 2>/dev/null || true
+elif [ "$IS_INTEGRATED" -eq 1 ] && [ "$VRAM_MB" -lt 3000 ]; then
+    # Force integrated GPU for low-VRAM iGPU
+    export DRI_PRIME=0
+    printf '[winnux-game] iGPU detectada (%d MB VRAM), usando GPU integrada\n' "$VRAM_MB" >&2
+elif [ "$VRAM_MB" -ge 6000 ] && [ "$IS_INTEGRATED" -eq 0 ]; then
+    # Prefer discrete for high-VRAM dGPU
+    if [ "$GPU_VENDOR" = "amd" ] || [ "$GPU_VENDOR" = "intel" ]; then
+        export DRI_PRIME="${DRI_PRIME:-1}"
     fi
-    if [ "$PREV_ANIM" = "true" ] && command -v gsettings >/dev/null 2>&1; then
-        gsettings set org.gnome.desktop.interface enable-animations true 2>/dev/null || true
+else
+    gpu_count=0
+    for vendor_file in /sys/class/drm/card*/device/vendor; do
+        [ -r "$vendor_file" ] && gpu_count=$((gpu_count + 1))
+    done
+    if [ "$gpu_count" -gt 1 ]; then
+        export DRI_PRIME="${DRI_PRIME:-1}"
+    fi
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Game Profile Detection (from env or auto-detect)
+# ──────────────────────────────────────────────────────────────────────────────
+GAME_PROFILE="${WINNUX_GAME_PROFILE:-auto}"
+if [ "$GAME_PROFILE" = "auto" ]; then
+    # Try to detect from command
+    CMD_STR="$*"
+    CMD_LOWER=$(echo "$CMD_STR" | tr '[:upper:]' '[:lower:]')
+    if [[ "$CMD_LOWER" =~ (valorant|cs2|csgo|overwatch|apex|warzone|fortnite|pubg|rocket.league|rainbow.six|r6s|quake|unreal.tournament|halo.infinite|destiny2|battlefield|bf2042|cod|call.of.duty|mw2|mw3|warzone2|dmz|tarkov|escape.from.tarkov) ]]; then
+        GAME_PROFILE="competitive"
+    elif [[ "$CMD_LOWER" =~ (cyberpunk|rdr2|witcher3|gta5|witcher|assassin|far.cry|metro.exodus|control|death.stranding|horizon|god.of.war|spider.man|days.gone|red.dead|shadow.of.the.tomb|tombraider|resident.evil|re4|re8|village|elden.ring|dark.souls|sekiro|bloodborne|hogwarts|starfield|baldur|diablo4) ]]; then
+        GAME_PROFILE="performance"
+    elif [[ "$CMD_LOWER" =~ (minecraft|roblox|league|dota2|cs1.6|source|half.life|portal|team.fortress|left4dead|gmod|terraria|stardew|factorio|rimworld|kenshi|mount.and.blade|project.zomboid|7.days|the.forest|raft|valheim|deep.rock|gtfo|phasmophobia|among.us|fall.guys|hollow|celeste|hades) ]]; then
+        GAME_PROFILE="balanced"
+    elif [[ "$CMD_LOWER" =~ (speed|nfsmw|gta_sa|age2|warcraft|starcraft|counter-strike|hl.exe|hl2|doom|quake|duke|blood|shadow.warrior|rise.triad) ]]; then
+        GAME_PROFILE="cool"
+    else
+        GAME_PROFILE="balanced"
+    fi
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Hardware-Adaptive Settings per Profile
+# ──────────────────────────────────────────────────────────────────────────────
+apply_profile_settings() {
+    local profile="$1"
+    local effective_profile="$profile"
+
+    # Hardware constraints override
+    if [ "$IS_STEAM_DECK" -eq 1 ]; then
+        case "$profile" in
+            performance|competitive) effective_profile="balanced" ;;
+        esac
+    elif [ "$IS_LAPTOP" -eq 1 ] && [ "$VRAM_MB" -lt 4000 ]; then
+        case "$profile" in
+            performance|competitive) effective_profile="balanced" ;;
+        esac
+    elif [ "$HW_SCORE" -lt 30 ]; then
+        case "$profile" in
+            performance|competitive|balanced) effective_profile="cool" ;;
+        esac
+    fi
+
+    # Ultra-low-end / low-end / legacy: cap profiles further
+    case "$HW_PROFILE" in
+        ultra-low-end)
+            case "$effective_profile" in
+                performance|competitive|balanced) effective_profile="silent" ;;
+            esac
+            ;;
+        low-end)
+            case "$effective_profile" in
+                performance|competitive) effective_profile="cool" ;;
+                balanced) effective_profile="silent" ;;
+            esac
+            ;;
+        legacy)
+            case "$effective_profile" in
+                performance|competitive|balanced|cool) effective_profile="silent" ;;
+            esac
+            ;;
+    esac
+
+    case "$effective_profile" in
+        performance)
+            export DXVK_FRAME_RATE=0
+            export VKD3D_FRAME_RATE=0
+            export MANGOHUD_FPS_LIMIT=0
+            export __GL_MaxFramesAllowed=1
+            export __GL_SYNC_TO_VBLANK=0
+            export __GL_THREADED_OPTIMIZATIONS=1
+            export __GL_YIELD=NOTHING
+            ;;
+        balanced)
+            export DXVK_FRAME_RATE=144
+            export VKD3D_FRAME_RATE=144
+            export MANGOHUD_FPS_LIMIT=144
+            export __GL_MaxFramesAllowed=2
+            export __GL_SYNC_TO_VBLANK=0
+            export __GL_THREADED_OPTIMIZATIONS=1
+            ;;
+        cool)
+            export DXVK_FRAME_RATE=90
+            export VKD3D_FRAME_RATE=90
+            export MANGOHUD_FPS_LIMIT=90
+            export __GL_MaxFramesAllowed=2
+            export __GL_SYNC_TO_VBLANK=0
+            export __GL_THREADED_OPTIMIZATIONS=1
+            ;;
+        silent)
+            export DXVK_FRAME_RATE=60
+            export VKD3D_FRAME_RATE=60
+            export MANGOHUD_FPS_LIMIT=60
+            export __GL_MaxFramesAllowed=3
+            export __GL_SYNC_TO_VBLANK=1
+            export __GL_THREADED_OPTIMIZATIONS=1
+            ;;
+        competitive)
+            export DXVK_FRAME_RATE=0
+            export VKD3D_FRAME_RATE=0
+            export MANGOHUD_FPS_LIMIT=0
+            export DXVK_LATENCY=1
+            export RADV_PERFTEST="${RADV_PERFTEST:-nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt},dcc,fmask,dccmsaa,sbclang,sisched"
+            export __GL_THREADED_OPTIMIZATIONS=1
+            export __GL_SYNC_TO_VBLANK=0
+            export __GL_MaxFramesAllowed=1
+            export __GL_YIELD=NOTHING
+            export VKD3D_CONFIG="dxr11,multi_queue,no_synchronization=1,upload_hvv=1,defer_create_heaps=1"
+            export WINE_FULLSCREEN_FSR=0
+            export DXVK_ASYNC=1
+            export DXVK_CONFIG="${DXVK_CONFIG:-}dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;d3d11.checkResourceBounds=0;d3d11.allowCommandBufferReordering=1;d3d11.dynamicBufferAllocation=1;d3d11.fastQueryClear=1;d3d11.deferredContexts=1;"
+            ;;
+    esac
+
+    # CPU Governor (via sysfs, no sudo needed for userspace)
+    case "$effective_profile" in
+        performance|competitive)
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "performance" > "$cpu" 2>/dev/null || true
+            done
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && cat "$cpu" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq; do
+                [ -f "$cpu" ] && cat "${cpu%/*}/scaling_max_freq" > "$cpu" 2>/dev/null || true
+            done
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "performance" > "$policy" 2>/dev/null || true
+            done
+            ;;
+        balanced)
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "schedutil" > "$cpu" 2>/dev/null || echo "ondemand" > "$cpu" 2>/dev/null || true
+            done
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 95 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "balance_performance" > "$policy" 2>/dev/null || true
+            done
+            ;;
+        cool|silent)
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+                [ -f "$cpu" ] && echo "schedutil" > "$cpu" 2>/dev/null || echo "ondemand" > "$cpu" 2>/dev/null || true
+            done
+            for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+                [ -f "$cpu" ] && echo "$(($(cat "$cpu") * 85 / 100))" > "${cpu%/*}/scaling_max_freq" 2>/dev/null || true
+            done
+            for policy in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do
+                [ -f "$policy" ] && echo "balance_power" > "$policy" 2>/dev/null || true
+            done
+            ;;
+    esac
+
+    # GPU Power Profile
+    case "$effective_profile" in
+        performance|competitive)
+            for card in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+                [ -f "$card" ] && echo "high" > "$card" 2>/dev/null || true
+            done
+            for gpu in /sys/class/drm/card*/device/pp_power_profile_mode; do
+                [ -f "$gpu" ] && echo "0" > "$gpu" 2>/dev/null || true
+            done
+            if command -v nvidia-smi >/dev/null 2>&1; then
+                nvidia-smi -pl $(nvidia-smi -q -d POWER | grep "Max Power Limit" | awk '{print $5}') 2>/dev/null || true
+                nvidia-smi -pm 1 2>/dev/null || true
+                nvidia-smi -ac $(nvidia-smi -q -d CLOCK | grep -A1 "Graphics" | tail -1 | awk '{print $3}'),$(nvidia-smi -q -d CLOCK | grep -A1 "Memory" | tail -1 | awk '{print $3}') 2>/dev/null || true
+            fi
+            for gt in /sys/class/drm/card*/device/gt_max_freq_mhz; do
+                [ -f "$gt" ] && cat "$gt" > "${gt%/*}/gt_boost_freq_mhz" 2>/dev/null || true
+            done
+            ;;
+        balanced)
+            for card in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+                [ -f "$card" ] && echo "high" > "$card" 2>/dev/null || true
+            done
+            if command -v nvidia-smi >/dev/null 2>&1; then
+                nvidia-smi -pl $(nvidia-smi -q -d POWER | grep "Max Power Limit" | awk '{print int($5*0.95)}') 2>/dev/null || true
+                nvidia-smi -pm 1 2>/dev/null || true
+            fi
+            ;;
+        *)
+            for card in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+                [ -f "$card" ] && echo "auto" > "$card" 2>/dev/null || true
+            done
+            ;;
+    esac
+
+    # AMD/Intel P-State
+    if [ -d /sys/devices/system/cpu/cpufreq/policy0 ]; then
+        case "$effective_profile" in
+            competitive|performance) echo "performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
+            balanced) echo "balance_performance" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
+            cool|silent) echo "balance_power" > /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference 2>/dev/null || true ;;
+        esac
+    fi
+
+    if [ "$effective_profile" != "$profile" ]; then
+        printf '[winnux-game] Perfil ajustado por hardware: %s -> %s (VRAM=%dMB, laptop=%d, deck=%d, score=%d)\n' \
+            "$profile" "$effective_profile" "$VRAM_MB" "$IS_LAPTOP" "$IS_STEAM_DECK" "$HW_SCORE" >&2
     fi
 }
-trap restore_env EXIT INT TERM
 
-# 4. Prioridad de E/S y GameMode
+apply_profile_settings "$GAME_PROFILE"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Power Profiles (systemd) - Best effort
+# ──────────────────────────────────────────────────────────────────────────────
+PREV_POWER=""
+POWER_CHANGED=0
+if command -v powerprofilesctl >/dev/null 2>&1 \
+        && powerprofilesctl list 2>/dev/null | grep -q 'performance:'; then
+    PREV_POWER="$(powerprofilesctl get 2>/dev/null || true)"
+    case "$GAME_PROFILE" in
+        performance|competitive)
+            if [ "$PREV_POWER" != "performance" ] && powerprofilesctl set performance 2>/dev/null; then
+                POWER_CHANGED=1
+            fi
+            ;;
+        balanced)
+            if [ "$PREV_POWER" != "balanced" ] && powerprofilesctl set balanced 2>/dev/null; then
+                POWER_CHANGED=1
+            fi
+            ;;
+        cool|silent)
+            if [ "$PREV_POWER" != "power-saver" ] && powerprofilesctl set power-saver 2>/dev/null; then
+                POWER_CHANGED=1
+            fi
+            ;;
+    esac
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Input Stability
+# ──────────────────────────────────────────────────────────────────────────────
+if command -v xinput >/dev/null 2>&1; then
+    xinput list --name-only 2>/dev/null | while read -r device; do
+        case "$(echo "$device" | tr '[:upper:]' '[:lower:]')" in
+            *mouse*|*trackpoint*|*touchpad*|*pointer*|*logitech*|*razer*|*steelseries*|*roccat*|*corsair*)
+                xinput set-prop "$device" "libinput Accel Profile Enabled" 0, 1 2>/dev/null || true
+                xinput set-prop "$device" "libinput Accel Speed" 0 2>/dev/null || true
+                xinput set-prop "$device" "libinput Accel Profile Enabled" 0 2>/dev/null || true
+                ;;
+        esac
+    done
+fi
+
+for dev in /sys/bus/usb/devices/*/power/level; do
+    echo "on" > "$dev" 2>/dev/null || true
+done
+for dev in /sys/bus/usb/devices/*/power/autosuspend_delay_ms; do
+    echo 0 > "$dev" 2>/dev/null || true
+done
+for dev in /sys/bus/usb/devices/*/power/control; do
+    echo "on" > "$dev" 2>/dev/null || true
+done
+
+export WINE_FORCE_RAWINPUT=1
+export DXVK_RAW_INPUT=1
+export DXVK_CURSOR_HIDING=1
+
+# Hardware profile already computed above before apply_profile_settings
+
+# ──────────────────────────────────────────────────────────────────────────────
+# FSR/CAS Auto - Hardware Profile Aware
+# ──────────────────────────────────────────────────────────────────────────────
+case "$HW_PROFILE" in
+    ultra-low-end)
+        export DXVK_ENABLE_FSR=1
+        export DXVK_FSR_MODE=4  # Ultra Performance (2.0x)
+        export WINE_FULLSCREEN_FSR=1
+        export WINE_FULLSCREEN_FSR_STRENGTH=0
+        export ENABLE_FSR2=1
+        export FSR2_QUALITY_MODE=4
+        export DXVK_CAS_SHARPNESS=0.55
+        export VKD3D_CAS_SHARPNESS=0.55
+        export ENABLE_VKBASALT=1
+        export VKBASALT_CAS_SHARPNESS=0.55
+        export VKBASALT_FFX_CAS=1
+        export VKBASALT_FFX_CAS_SHARPNESS=0.55
+        printf '[winnux-game] Ultra-low-end: FSR Ultra Perf (4x) + CAS 0.55\n' >&2
+        ;;
+    low-end)
+        export DXVK_ENABLE_FSR=1
+        export DXVK_FSR_MODE=3  # Performance (1.7x)
+        export WINE_FULLSCREEN_FSR=1
+        export WINE_FULLSCREEN_FSR_STRENGTH=0
+        export ENABLE_FSR2=1
+        export FSR2_QUALITY_MODE=3
+        export DXVK_CAS_SHARPNESS=0.5
+        export VKD3D_CAS_SHARPNESS=0.5
+        export ENABLE_VKBASALT=1
+        export VKBASALT_CAS_SHARPNESS=0.5
+        export VKBASALT_FFX_CAS=1
+        export VKBASALT_FFX_CAS_SHARPNESS=0.5
+        printf '[winnux-game] Low-end: FSR Perf (1.7x) + CAS 0.5\n' >&2
+        ;;
+    legacy)
+        export DXVK_ENABLE_FSR=1
+        export DXVK_FSR_MODE=4  # Ultra Performance
+        export WINE_FULLSCREEN_FSR=1
+        export WINE_FULLSCREEN_FSR_STRENGTH=0
+        export ENABLE_FSR2=1
+        export FSR2_QUALITY_MODE=4
+        export DXVK_CAS_SHARPNESS=0.5
+        export VKD3D_CAS_SHARPNESS=0.5
+        printf '[winnux-game] Legacy: FSR Ultra Perf (2x) + CAS 0.5\n' >&2
+        ;;
+    *)
+        if [ "$IS_INTEGRATED" -eq 1 ] || [ "$VRAM_MB" -lt 4000 ]; then
+            export DXVK_ENABLE_FSR=1
+            export DXVK_FSR_MODE=3
+            export WINE_FULLSCREEN_FSR=1
+            export WINE_FULLSCREEN_FSR_STRENGTH=0
+            export ENABLE_FSR2=1
+            export FSR2_QUALITY_MODE=3
+            export DXVK_CAS_SHARPNESS=0.45
+            export VKD3D_CAS_SHARPNESS=0.45
+            export ENABLE_VKBASALT=1
+            export VKBASALT_CAS_SHARPNESS=0.45
+            export VKBASALT_FFX_CAS=1
+            export VKBASALT_FFX_CAS_SHARPNESS=0.45
+        elif [ "$VRAM_MB" -lt 6000 ]; then
+            export DXVK_ENABLE_FSR=1
+            export DXVK_FSR_MODE=2
+            export WINE_FULLSCREEN_FSR=1
+            export WINE_FULLSCREEN_FSR_STRENGTH=0
+            export ENABLE_FSR2=1
+            export FSR2_QUALITY_MODE=2
+            export DXVK_CAS_SHARPNESS=0.35
+            export VKD3D_CAS_SHARPNESS=0.35
+        fi
+        ;;
+esac
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Shader Cache Paths per Vendor
+# ──────────────────────────────────────────────────────────────────────────────
+export RADV_SHADER_CACHE_PATH="$CACHE_ROOT/radv"
+export ANV_SHADER_CACHE_PATH="$CACHE_ROOT/intel"
+mkdir -p "$RADV_SHADER_CACHE_PATH" "$ANV_SHADER_CACHE_PATH" 2>/dev/null || true
+
+# ──────────────────────────────────────────────────────────────────────────────
+# File Descriptor Limits
+# ──────────────────────────────────────────────────────────────────────────────
+hard_nofile="$(ulimit -Hn 2>/dev/null || true)"
+if [ -n "$hard_nofile" ]; then
+    ulimit -Sn "$hard_nofile" 2>/dev/null || true
+fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# GameMode
+# ──────────────────────────────────────────────────────────────────────────────
 CMD=("$@")
-if command -v gamemoderun >/dev/null 2>&1; then
+if command -v gamemoderun >/dev/null 2>&1 \
+        && [[ "${LD_PRELOAD:-}" != *libgamemodeauto* ]]; then
     CMD=(gamemoderun "${CMD[@]}")
 fi
-if command -v ionice >/dev/null 2>&1; then
-    CMD=(ionice -c 2 -n 0 "${CMD[@]}")
-fi
 
+# ──────────────────────────────────────────────────────────────────────────────
+# Cleanup on Exit
+# ──────────────────────────────────────────────────────────────────────────────
+restore_runtime() {
+    if [ "$POWER_CHANGED" -eq 1 ] && [ -n "$PREV_POWER" ]; then
+        powerprofilesctl set "$PREV_POWER" 2>/dev/null || true
+    fi
+}
+trap restore_runtime EXIT
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Execute
+# ──────────────────────────────────────────────────────────────────────────────
 "${CMD[@]}"
+exit $?

@@ -218,7 +218,11 @@ def generate_wallpaper(path: str, mode: str) -> None:
 
 
 if __name__ == "__main__":
+    import sys
+    force = "--force" in sys.argv[1:]
     out_dir = os.path.dirname(os.path.abspath(__file__))
-    generate_wallpaper(os.path.join(out_dir, "winnux-dark.png"), "dark")
-    generate_wallpaper(os.path.join(out_dir, "winnux-light.png"), "light")
-    print("Fondos profesionales de Winnux generados correctamente.")
+    for filename, mode in (("winnux-dark.png", "dark"), ("winnux-light.png", "light")):
+        target = os.path.join(out_dir, filename)
+        if force or not os.path.isfile(target) or os.path.getsize(target) == 0:
+            generate_wallpaper(target, mode)
+    print("Fondos profesionales de Winnux listos.")

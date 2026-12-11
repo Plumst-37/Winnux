@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Catálogo de perfiles verificados, inspección PE y diagnóstico de compatibilidad para Winnux."""
+"""Catálogo de perfiles verificados v4, inspección PE y diagnóstico de compatibilidad para Winnux.
+Cross-hardware: Desktop/Laptop/Steam Deck | NVIDIA/AMD/Intel | Low/High-end"""
 import json
 import os
 import shutil
@@ -27,6 +28,192 @@ def load_profiles(path: str | None = None) -> list[dict]:
     return []
 
 
+def detect_hardware() -> dict:
+    """Detecta hardware del sistema para perfiles adaptativos."""
+    gpu_vendor = "unknown"
+    vram_mb = 0
+    is_integrated = 0
+    vulkan_version = "0"
+    dxvk_version = "0"
+
+    if shutil.which("vulkaninfo"):
+        try:
+            vinfo = subprocess.check_output(
+                ["vulkaninfo", "--summary"], text=True, stderr=subprocess.DEVNULL,
+                env={**os.environ, "LC_ALL": "C"}, timeout=3
+            )
+            if "0x1002" in vinfo or "AMD" in vinfo or "RADV" in vinfo:
+                gpu_vendor = "amd"
+            elif "0x10de" in vinfo or "NVIDIA" in vinfo or "NVK" in vinfo:
+                gpu_vendor = "nvidia"
+            elif "0x8086" in vinfo or "INTEL" in vinfo or "ANV" in vinfo:
+                gpu_vendor = "intel"
+
+            for line in vinfo.splitlines():
+                if "heap" in line.lower() and "size" in line.lower():
+                    try:
+                        vram_mb = int(line.split("=")[1].strip().split()[0]) // (1024*1024)
+                        break
+                    except:
+                        pass
+
+            for line in vinfo.splitlines():
+                if "apiVersion" in line:
+                    parts = line.split("=")[1].strip().split(".")
+                    vulkan_version = f"{parts[0]}.{parts[1]}"
+                    break
+
+            if "INTEGRATED_GPU" in vinfo:
+                is_integrated = 1
+        except:
+            pass
+
+    if vram_mb == 0:
+        for card_path in ("/sys/class/drm/card*/device/mem_info_vram_total",):
+            import glob
+            for card in glob.glob(card_path):
+                try:
+                    with open(card) as f:
+                        vram_mb = int(f.read().strip()) // (1024*1024)
+                        break
+                except:
+                    pass
+
+    cpu_cores = os.cpu_count() or 4
+    cpu_model = ""
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    cpu_model = line.split(":")[1].strip()
+                    break
+    except:
+        pass
+
+    ram_mb = 0
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemTotal"):
+                    ram_mb = int(line.split()[1]) // 1024
+                    break
+    except:
+        pass
+
+    is_steam_deck = 0
+    if os.path.exists("/etc/os-release"):
+        with open("/etc/os-release") as f:
+            if any(x in f.read() for x in ("SteamOS", "Bazzite", "ChimeraOS")):
+                is_steam_deck = 1
+    if os.path.exists("/sys/class/dmi/id/product_name"):
+        try:
+            with open("/sys/class/dmi/id/product_name") as f:
+                if any(x in f.read() for x in ("Jupiter", "Galileo")):
+                    is_steam_deck = 1
+        except:
+            pass
+
+    is_laptop = 0
+    if any(os.path.exists(f"/sys/class/power_supply/{b}") for b in ("BAT0", "BAT1", "BATC")):
+        is_laptop = 1
+
+    if shutil.which("dxvk-setup"):
+        try:
+            out = subprocess.check_output(["dxvk-setup", "--version"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+            for part in out.split():
+                if part[0].isdigit() and "." in part:
+                    dxvk_version = part
+                    break
+        except:
+            pass
+    elif os.path.exists("/usr/lib/dxvk/wine64/d3d11.dll.so"):
+        dxvk_version = "2.0+"
+
+    return {
+        "gpu_vendor": gpu_vendor,
+        "vram_mb": vram_mb,
+        "is_integrated": is_integrated,
+        "vulkan_version": vulkan_version,
+        "dxvk_version": dxvk_version,
+        "cpu_cores": cpu_cores,
+        "cpu_model": cpu_model,
+        "ram_mb": ram_mb,
+        "is_steam_deck": is_steam_deck,
+        "is_laptop": is_laptop
+    }
+
+
+def score_hardware(hw: dict) -> int:
+    """Puntaje 0-100 de capacidad gaming."""
+    score = 0
+    vram = hw.get('vram_mb', 0)
+    if vram >= 12000: score += 30
+    elif vram >= 8000: score += 25
+    elif vram >= 6000: score += 20
+    elif vram >= 4000: score += 15
+    elif vram >= 2000: score += 10
+    else: score += 5
+
+    vendor = hw.get('gpu_vendor', 'unknown')
+    if vendor in ('nvidia', 'amd'): score += 20
+    elif vendor == 'intel': score += 15
+    else: score += 5
+
+    if hw.get('is_integrated', 0): score -= 10
+
+    cores = hw.get('cpu_cores', 4)
+    if cores >= 16: score += 15
+    elif cores >= 12: score += 12
+    elif cores >= 8: score += 10
+    elif cores >= 6: score += 8
+    elif cores >= 4: score += 5
+
+    ram = hw.get('ram_mb', 8192)
+    if ram >= 32000: score += 10
+    elif ram >= 16000: score += 8
+    elif ram >= 8000: score += 5
+
+    vk = hw.get('vulkan_version', '0')
+    try:
+        vk_major = int(vk.split('.')[0])
+        vk_minor = int(vk.split('.')[1]) if '.' in vk else 0
+        if vk_major >= 1 and vk_minor >= 3: score += 10
+        elif vk_major >= 1 and vk_minor >= 2: score += 8
+        elif vk_major >= 1 and vk_minor >= 1: score += 5
+    except:
+        pass
+
+    return max(0, min(100, score))
+
+
+def recommend_thermal_profile(hw: dict, game_type: str) -> str:
+    """Recomienda perfil térmico basado en hardware + tipo de juego."""
+    vram = hw.get('vram_mb', 0)
+    integrated = hw.get('is_integrated', 0)
+    laptop = hw.get('is_laptop', 0)
+    steamdeck = hw.get('is_steam_deck', 0)
+    score = score_hardware(hw)
+
+    if steamdeck:
+        return "competitive" if game_type == "competitive" else ("balanced" if game_type == "aaa" else "cool")
+
+    if integrated or vram < 3000:
+        return "cool" if game_type == "competitive" else "silent"
+
+    if laptop:
+        if game_type == "competitive": return "performance"
+        elif game_type == "aaa": return "balanced"
+        else: return "cool"
+
+    if score < 30:
+        return "cool"
+
+    if game_type == "competitive": return "competitive"
+    elif game_type == "aaa": return "performance"
+    elif game_type == "indie": return "balanced"
+    else: return "balanced"
+
+
 def inspect_binary_requirements(target_path: str) -> dict:
     """Inspecciona el ejecutable PE y su carpeta para detectar APIs gráficas, anti-cheat y runtimes."""
     result = {"dx": None, "engine": None, "anticheat": False, "deps": []}
@@ -38,7 +225,7 @@ def inspect_binary_requirements(target_path: str) -> dict:
     except OSError:
         siblings = ""
 
-    if any(ac in siblings for ac in ("easyanticheat", "battleye", "vgk.sys", "vanguard", "gameguard")):
+    if any(ac in siblings for ac in ("easyanticheat", "battleye", "vgk.sys", "vanguard", "gameguard", "byfron", "ricochet")):
         result["anticheat"] = True
 
     try:
@@ -70,13 +257,26 @@ def inspect_binary_requirements(target_path: str) -> dict:
     return result
 
 
+def detect_game_type(target_path: str) -> str:
+    """Detecta tipo de juego por nombre de ejecutable."""
+    name = os.path.basename(target_path).lower()
+    if any(k in name for k in ("valorant", "cs2", "csgo", "overwatch", "apex", "warzone", "fortnite", "pubg", "rocket.league", "rainbow.six", "r6s", "quake", "unreal.tournament", "halo.infinite", "destiny2", "battlefield", "bf2042", "cod", "call.of.duty", "mw2", "mw3", "warzone2", "dmz", "tarkov", "escape.from.tarkov")):
+        return "competitive"
+    if any(k in name for k in ("cyberpunk", "rdr2", "witcher3", "gta5", "witcher", "assassin", "far.cry", "metro.exodus", "control", "death.stranding", "horizon", "god.of.war", "spider.man", "days.gone", "red.dead", "shadow.of.the.tomb", "tombraider", "resident.evil", "re4", "re8", "village", "elden.ring", "dark.souls", "sekiro", "bloodborne", "hogwarts", "starfield", "baldur", "diablo4")):
+        return "aaa"
+    if any(k in name for k in ("minecraft", "roblox", "league", "dota2", "cs1.6", "source", "half.life", "portal", "team.fortress", "left4dead", "gmod", "terraria", "stardew", "factorio", "rimworld", "kenshi", "mount.and.blade", "project.zomboid", "7.days", "the.forest", "raft", "valheim", "deep.rock", "gtfo", "phasmophobia", "among.us", "fall.guys", "hollow", "celeste", "hades")):
+        return "indie"
+    if any(k in name for k in ("speed", "nfsmw", "gta_sa", "age2", "warcraft", "starcraft", "counter-strike", "hl.exe", "hl2", "doom", "quake", "duke", "blood", "shadow.warrior", "rise.triad")):
+        return "legacy"
+    return "balanced"
+
+
 def match_profile(target_path: str, exe_info: dict | None = None, profiles: list[dict] | None = None) -> dict | None:
     """Busca un perfil verificado por nombre de ejecutable, carpeta o inspección PE."""
     loaded = profiles if profiles is not None else load_profiles()
     real = os.path.realpath(target_path) if target_path else ""
     base = os.path.splitext(os.path.basename(real))[0].lower()
     folder = os.path.basename(os.path.dirname(real)).lower() if real else ""
-    # El ejecutable pesa más que los nombres de otros juegos en una biblioteca.
     candidates = [(str(pattern).lower().strip(), profile)
                   for profile in loaded for pattern in profile.get("patterns", []) if str(pattern).strip()]
     candidates.sort(key=lambda entry: len(entry[0]), reverse=True)
@@ -87,7 +287,6 @@ def match_profile(target_path: str, exe_info: dict | None = None, profiles: list
         for pattern, profile in candidates:
             if pattern in location:
                 return profile
-    # Un instalador genérico sí puede reconocerse por sus archivos adyacentes.
     if base.startswith(("setup", "install", "launcher", "unins")) or real.lower().endswith(".msi"):
         try:
             sibling_names = " ".join(os.listdir(os.path.dirname(real))).lower()
@@ -113,8 +312,12 @@ def match_profile(target_path: str, exe_info: dict | None = None, profiles: list
             "confidence": "verificado",
             "tested_gpus": ["NVIDIA", "AMD", "Intel"],
             "tested_distros": ["Debian 13", "Ubuntu 24.04", "Arch", "Fedora"],
-            "notes": "Se detectaron archivos EasyAntiCheat/BattlEye/Vanguard; el modo online puede bloquearse en Wine.",
+            "notes": "Se detectaron archivos EasyAntiCheat/BattlEye/Vanguard/Byfron; el modo online puede bloquearse en Wine.",
         }
+
+    hw = detect_hardware()
+    game_type = detect_game_type(target_path)
+    thermal = recommend_thermal_profile(hw, game_type)
 
     if inspected["dx"] or inspected["engine"] or (exe_info and exe_info.get("category") == "juego"):
         renderer = "wine-d3d12" if inspected["dx"] == "d3d12" else "dxvk"
@@ -134,7 +337,9 @@ def match_profile(target_path: str, exe_info: dict | None = None, profiles: list
             "confidence": "alto" if (inspected["dx"] or inspected["engine"]) else "estimado",
             "tested_gpus": ["Intel", "AMD", "NVIDIA"],
             "tested_distros": ["Debian 13", "Ubuntu 24.04", "Arch", "Fedora"],
-            "notes": f"Perfil automático detectado desde binario PE ({label}).",
+            "notes": f"Perfil automático detectado desde binario PE ({label}). HW: {hw['gpu_vendor']} {hw['vram_mb']}MB, térmico: {thermal}.",
+            "thermal_profile": thermal,
+            "hardware": hw
         }
     return None
 
@@ -143,6 +348,7 @@ def preinstall_summary(target_path: str, exe_info: dict | None = None, profiles:
     """Devuelve un resumen pre-instalación con veredicto, dependencias y preparación del equipo."""
     readiness = hardware_readiness()
     profile = match_profile(target_path, exe_info=exe_info, profiles=profiles)
+    hw = detect_hardware()
     verdict = profile.get("verdict", "jugable") if profile else "estimado"
     deps = list(profile.get("deps", [])) if profile else []
     return {
@@ -150,6 +356,8 @@ def preinstall_summary(target_path: str, exe_info: dict | None = None, profiles:
         "readiness": readiness,
         "profile": profile,
         "deps": deps,
+        "hardware": hw,
+        "hw_score": score_hardware(hw)
     }
 
 
@@ -201,13 +409,25 @@ def hardware_readiness() -> dict:
 if __name__ == "__main__":
     if "--json" in sys.argv:
         target = next((a for a in sys.argv[1:] if not a.startswith("-")), "")
+        hw = detect_hardware()
         out = {
             "readiness": hardware_readiness(),
             "profile": match_profile(target) if target else None,
+            "hardware": hw,
+            "hw_score": score_hardware(hw)
         }
         print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
+        hw = detect_hardware()
+        score = score_hardware(hw)
         r = hardware_readiness()
         print(f"Preparación Windows/Juegos Winnux: {r['score']}%")
         for k, v in r["checks"].items():
             print(f"  - {k}: {'OK' if v else 'Falta'}")
+        print(f"\nHardware detectado:")
+        print(f"  GPU: {hw['gpu_vendor'].upper()} ({hw['vram_mb']} MB VRAM, {'Integrada' if hw['is_integrated'] else 'Dedicada'})")
+        print(f"  CPU: {hw['cpu_cores']} cores ({hw['cpu_model']})")
+        print(f"  RAM: {hw['ram_mb']} MB")
+        print(f"  Vulkan: {hw['vulkan_version']}, DXVK: {hw['dxvk_version']}")
+        print(f"  Tipo: {'Steam Deck' if hw['is_steam_deck'] else 'Laptop' if hw['is_laptop'] else 'Desktop'}")
+        print(f"  Score gaming: {score}/100")

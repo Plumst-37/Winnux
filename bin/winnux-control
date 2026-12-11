@@ -80,10 +80,12 @@ def write_state(state: dict[str, str]) -> None:
 class ControlBackend(QObject):
     changed = Signal()
     panelOpened = Signal()
+    wifiPasswordRequired = Signal(str)
 
     def __init__(self, view: QQuickView) -> None:
         super().__init__()
         self._view = view
+        self._wifi_lock = threading.Lock()
         self._state = read_state()
         self._wifi_on = True
         self._wifi_sub = "Cargando..."
@@ -209,6 +211,35 @@ class ControlBackend(QObject):
             pass
         return ""
 
+    @staticmethod
+    def _unescape_nmcli(value: str) -> str:
+        return value.replace("\\:", ":").replace("\\\\", "\\")
+
+    def _saved_wifi_connections(self) -> dict[str, list[str]]:
+        saved: dict[str, list[str]] = {}
+        out = run_out(["nmcli", "-t", "-f", "UUID,NAME,TYPE", "connection", "show"], {"LC_ALL": "C"})
+        for line in out.splitlines():
+            parts = line.split(":", 2)
+            if len(parts) != 3 or parts[2] != "802-11-wireless":
+                continue
+            uuid = parts[0].strip()
+            name = self._unescape_nmcli(parts[1]).strip()
+            if not uuid or not name:
+                continue
+            saved.setdefault(name, []).append(uuid)
+            ssid = run_out(["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", uuid], {"LC_ALL": "C"})
+            if ssid and ssid != name:
+                saved.setdefault(ssid, []).append(uuid)
+        return saved
+
+    def _active_wifi_device(self) -> str:
+        devs = run_out(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "dev"], {"LC_ALL": "C"})
+        for line in devs.splitlines():
+            parts = line.split(":", 2)
+            if len(parts) == 3 and parts[1] == "wifi" and parts[2] == "connected":
+                return parts[0]
+        return ""
+
     def _get_wifi_info(self) -> tuple[bool, str]:
         enabled = run_out(["nmcli", "radio", "wifi"], {"LC_ALL": "C"}) == "enabled"
         if not enabled:
@@ -217,7 +248,8 @@ class ControlBackend(QObject):
         for line in devs.splitlines():
             parts = line.split(":", 2)
             if len(parts) == 3 and parts[0] == "wifi" and parts[1] == "connected":
-                return True, parts[2][:14] or "Conectado"
+                conn = self._unescape_nmcli(parts[2])
+                return True, conn[:14] or "Conectado"
         return True, "Sin conexión"
 
     def _get_bt_info(self) -> tuple[bool, str]:
@@ -336,56 +368,70 @@ class ControlBackend(QObject):
         subprocess.Popen(["powerprofilesctl", "set", profile], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.changed.emit()
 
+    def _parse_wifi_networks(self, allow_rescan: bool) -> list[dict]:
+        saved_map = self._saved_wifi_connections()
+        out = run_out(
+            ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes" if allow_rescan else "no"],
+            {"LC_ALL": "C"},
+        )
+        by_ssid: dict[str, dict] = {}
+        for line in out.splitlines():
+            if ":" not in line:
+                continue
+            in_use_raw, rest = line.split(":", 1)
+            try:
+                ssid_raw, signal_raw, security_raw = rest.rsplit(":", 2)
+            except ValueError:
+                continue
+            ssid = self._unescape_nmcli(ssid_raw).strip()
+            if not ssid:
+                continue
+            in_use = in_use_raw.strip() == "*"
+            try:
+                signal_num = int(signal_raw.strip())
+            except ValueError:
+                signal_num = 0
+            locked = bool(security_raw.strip() and security_raw.strip() != "--")
+            existing = by_ssid.get(ssid)
+            if existing is None or (in_use and not existing["inUse"]) or (in_use == existing["inUse"] and signal_num > existing["_sig"]):
+                by_ssid[ssid] = {
+                    "inUse": in_use,
+                    "ssid": ssid,
+                    "signal": str(signal_num),
+                    "_sig": signal_num,
+                    "locked": locked,
+                    "saved": ssid in saved_map,
+                }
+        nets = sorted(
+            by_ssid.values(),
+            key=lambda n: (n["inUse"], n["saved"], n["_sig"]),
+            reverse=True,
+        )[:15]
+        for net in nets:
+            net.pop("_sig", None)
+        return nets
+
+    def _refresh_wifi_sync(self, rescan: bool, clear_status: bool = True) -> None:
+        with self._wifi_lock:
+            self._wifi_on, self._wifi_sub = self._get_wifi_info()
+            if self._wifi_on:
+                self._wifi_list = self._parse_wifi_networks(False)
+                self.changed.emit()
+                if rescan:
+                    self._wifi_list = self._parse_wifi_networks(True)
+            else:
+                self._wifi_list = []
+            if rescan or clear_status:
+                self._wifi_status = ""
+            self.changed.emit()
+
     @Slot(bool)
     def refreshWifi(self, rescan: bool) -> None:
         if rescan:
             self._wifi_status = "Buscando redes cercanas..."
             self.changed.emit()
 
-        def parse_networks(allow_rescan: bool) -> list[dict]:
-            nets: list[dict] = []
-            saved = set(run_out(["nmcli", "-t", "-f", "NAME", "connection", "show"], {"LC_ALL": "C"}).splitlines())
-            out = run_out(
-                ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes" if allow_rescan else "no"],
-                {"LC_ALL": "C"},
-            )
-            seen: set[str] = set()
-            for line in out.splitlines():
-                parts = line.split(":", 3)
-                if len(parts) < 4:
-                    continue
-                ssid = parts[1].strip()
-                if not ssid or ssid in seen:
-                    continue
-                seen.add(ssid)
-                nets.append(
-                    {
-                        "inUse": parts[0].strip() == "*",
-                        "ssid": ssid,
-                        "signal": parts[2].strip(),
-                        "locked": bool(parts[3].strip() and parts[3].strip() != "--"),
-                        "saved": ssid in saved,
-                    }
-                )
-                if len(nets) >= 15:
-                    break
-            return nets
-
-        def worker() -> None:
-            self._wifi_on, self._wifi_sub = self._get_wifi_info()
-            if self._wifi_on:
-                # Mostrar caché al instante antes de escanear en segundo plano
-                self._wifi_list = parse_networks(False)
-                self.changed.emit()
-                if rescan:
-                    self._wifi_list = parse_networks(True)
-            else:
-                self._wifi_list = []
-            if rescan:
-                self._wifi_status = ""
-            self.changed.emit()
-
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=self._refresh_wifi_sync, args=(rescan, False), daemon=True).start()
 
     @Slot(str, str)
     def connectWifi(self, ssid: str, password: str) -> None:
@@ -393,32 +439,53 @@ class ControlBackend(QObject):
         self.changed.emit()
 
         def worker() -> None:
-            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
-            if password:
-                cmd.extend(["password", password])
-            rc = subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self._wifi_status = f"✔ Conectado a {ssid}" if rc == 0 else f"✗ Error al conectar a {ssid}"
-            self.changed.emit()
+            rc = 1
+            if not password:
+                for uuid in self._saved_wifi_connections().get(ssid, []):
+                    rc = subprocess.call(["nmcli", "connection", "up", "uuid", uuid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if rc == 0:
+                        break
+            if rc != 0:
+                cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+                if password:
+                    cmd.extend(["password", password])
+                rc = subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
             if rc == 0:
-                self.refreshWifi(False)
+                self._wifi_status = f"✔ Conectado a {ssid}"
+                self._refresh_wifi_sync(False, clear_status=False)
+            else:
+                self._wifi_status = f"✗ Error al conectar a {ssid}"
+                self.changed.emit()
+                if not password:
+                    self.wifiPasswordRequired.emit(ssid)
 
         threading.Thread(target=worker, daemon=True).start()
 
     @Slot(str)
     def disconnectWifi(self, ssid: str) -> None:
         def worker() -> None:
-            subprocess.call(["nmcli", "connection", "down", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            dev = self._active_wifi_device()
+            if dev:
+                subprocess.call(["nmcli", "dev", "disconnect", dev], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.call(["nmcli", "connection", "down", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self._wifi_status = f"Desconectado de {ssid}"
-            self.refreshWifi(False)
+            self._refresh_wifi_sync(False, clear_status=False)
 
         threading.Thread(target=worker, daemon=True).start()
 
     @Slot(str)
     def forgetWifi(self, ssid: str) -> None:
         def worker() -> None:
-            subprocess.call(["nmcli", "connection", "delete", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            uuids = self._saved_wifi_connections().get(ssid, [])
+            if uuids:
+                for uuid in uuids:
+                    subprocess.call(["nmcli", "connection", "delete", "uuid", uuid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.call(["nmcli", "connection", "delete", ssid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self._wifi_status = f"Red «{ssid}» olvidada"
-            self.refreshWifi(False)
+            self._refresh_wifi_sync(False, clear_status=False)
 
         threading.Thread(target=worker, daemon=True).start()
 

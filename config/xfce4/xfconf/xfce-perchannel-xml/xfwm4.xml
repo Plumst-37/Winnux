@@ -27,5 +27,13 @@
     <property name="cycle_tabwin_mode" type="int" value="0"/>
     <property name="borderless_maximize" type="bool" value="true"/>
     <property name="maximize_if_large_enough" type="bool" value="false"/>
+    <!-- Animaciones de ventana suaves (sin compositor interno) -->
+    <property name="zoom_desktop" type="bool" value="false"/>
+    <property name="snap_resistance" type="int" value="10"/>
+    <property name="move_resistance" type="int" value="10"/>
+  </property>
+  <property name="zooming" type="empty">
+    <property name="tile_switch" type="bool" value="false"/>
+    <property name="snap_factor" type="int" value="100"/>
   </property>
 </channel>

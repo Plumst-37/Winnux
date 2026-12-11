@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Gestor persistente de estado de instalación y desinstalación reversible para Winnux."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def sha256_path(path: Path) -> str:
+    if path.is_symlink():
+        return "symlink:" + os.readlink(path)
+    if path.is_dir():
+        h = hashlib.sha256()
+        for root, dirs, files in os.walk(path):
+            dirs.sort()
+            files.sort()
+            rel_root = os.path.relpath(root, path)
+            for name in files:
+                fp = Path(root) / name
+                h.update(f"{rel_root}/{name}\n".encode("utf-8", errors="replace"))
+                try:
+                    with fp.open("rb") as fh:
+                        for chunk in iter(lambda: fh.read(65536), b""):
+                            h.update(chunk)
+                except OSError:
+                    h.update(b"<unreadable>")
+        return "dir:" + h.hexdigest()
+    h = hashlib.sha256()
+    try:
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return "file:" + h.hexdigest()
+    except OSError:
+        return ""
+
+
+def load_manifest(manifest_path: Path) -> dict:
+    if manifest_path.is_file():
+        try:
+            with manifest_path.open("r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {
+        "version": "",
+        "installed_at": "",
+        "system_tuning_enabled": False,
+        "user_created": [],
+        "user_backups": [],
+        "mime_previous": {},
+        "system_created": [],
+        "system_backups": [],
+        "services": [],
+    }
+
+
+def save_manifest(manifest_path: Path, data: dict) -> None:
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = manifest_path.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp, manifest_path)
+
+
+def backup_target(src: Path, backup_dst: Path) -> None:
+    backup_dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.is_dir() and not src.is_symlink():
+        shutil.copytree(src, backup_dst, symlinks=True, dirs_exist_ok=False)
+    else:
+        shutil.copy2(src, backup_dst, follow_symlinks=False)
+
+
+def _safe_rel(path: Path) -> str:
+    return str(path).lstrip("/").replace("/", "__")
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    mpath = Path(args.manifest)
+    data = load_manifest(mpath)
+    data["version"] = args.version
+    data["installed_at"] = datetime.now(timezone.utc).isoformat()
+    data["system_tuning_enabled"] = bool(args.system_tuning)
+    save_manifest(mpath, data)
+    return 0
+
+
+def _backup_entry(mpath: Path, key_backups: str, key_created: str, backup_root: Path, target: Path) -> int:
+    data = load_manifest(mpath)
+    tstr = str(target)
+    if any(e.get("path") == tstr for e in data.get(key_backups, [])):
+        return 0
+    if any(e.get("path") == tstr for e in data.get(key_created, [])):
+        return 0
+    if not target.exists() and not target.is_symlink():
+        return 0
+    bpath = backup_root / _safe_rel(target)
+    if not bpath.exists() and not bpath.is_symlink():
+        backup_target(target, bpath)
+    data.setdefault(key_backups, []).append({
+        "path": tstr,
+        "backup": str(bpath),
+        "is_dir": target.is_dir() and not target.is_symlink(),
+        "installed_sha256": "",
+    })
+    save_manifest(mpath, data)
+    return 0
+
+
+def _record_installed(mpath: Path, key_backups: str, key_created: str, target: Path) -> int:
+    data = load_manifest(mpath)
+    tstr = str(target)
+    digest = sha256_path(target) if (target.exists() or target.is_symlink()) else ""
+    for entry in data.get(key_backups, []):
+        if entry.get("path") == tstr:
+            entry["installed_sha256"] = digest
+            save_manifest(mpath, data)
+            return 0
+    for entry in data.get(key_created, []):
+        if entry.get("path") == tstr:
+            entry["sha256"] = digest
+            save_manifest(mpath, data)
+            return 0
+    data.setdefault(key_created, []).append({"path": tstr, "sha256": digest})
+    save_manifest(mpath, data)
+    return 0
+
+
+def cmd_record_mime(args: argparse.Namespace) -> int:
+    mpath = Path(args.manifest)
+    data = load_manifest(mpath)
+    mimes = data.setdefault("mime_previous", {})
+    if args.mime_type not in mimes:
+        mimes[args.mime_type] = args.previous
+        save_manifest(mpath, data)
+    return 0
+
+
+def cmd_record_service(args: argparse.Namespace) -> int:
+    mpath = Path(args.manifest)
+    data = load_manifest(mpath)
+    services = data.setdefault("services", [])
+    if not any(s.get("name") == args.service for s in services):
+        services.append({
+            "name": args.service,
+            "was_enabled": args.was_enabled,
+            "was_active": args.was_active,
+            "action": args.action,
+        })
+        save_manifest(mpath, data)
+    return 0
+
+
+def _run_priv(cmd: list[str], use_sudo: bool, dry_run: bool) -> int:
+    full = (["sudo"] + cmd) if (use_sudo and os.geteuid() != 0) else cmd
+    if dry_run:
+        print(f"[dry-run] {' '.join(full)}")
+        return 0
+    return subprocess.run(full, check=False).returncode
+
+
+def _remove_path(path: Path, use_sudo: bool, dry_run: bool) -> None:
+    if dry_run:
+        print(f"[dry-run] rm -rf {path}")
+        return
+    if use_sudo and os.geteuid() != 0:
+        subprocess.run(["sudo", "rm", "-rf", str(path)], check=False)
+    else:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+
+
+def _restore_backup(backup: Path, dst: Path, is_dir: bool, use_sudo: bool, dry_run: bool) -> None:
+    if dry_run:
+        print(f"[dry-run] restore {backup} -> {dst}")
+        return
+    if use_sudo and os.geteuid() != 0:
+        subprocess.run(["sudo", "mkdir", "-p", str(dst.parent)], check=False)
+        subprocess.run(["sudo", "rm", "-rf", str(dst)], check=False)
+        subprocess.run(["sudo", "cp", "-a", str(backup), str(dst)], check=False)
+    else:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.is_dir() and not dst.is_symlink():
+            shutil.rmtree(dst, ignore_errors=True)
+        else:
+            dst.unlink(missing_ok=True)
+        if is_dir and backup.is_dir():
+            shutil.copytree(backup, dst, symlinks=True)
+        else:
+            shutil.copy2(backup, dst, follow_symlinks=False)
+
+
+def _is_protected(path: Path) -> bool:
+    s = str(path)
+    protected_markers = ("/.wine", "/.local/share/winnux", "/.steam", "/.local/share/Steam")
+    return any(m in s for m in protected_markers)
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    mpath = Path(args.manifest)
+    if not mpath.is_file():
+        print("[!] No se encontró manifiesto de instalación; se usará limpieza segura heredada.")
+        return 2
+
+    data = load_manifest(mpath)
+    dry = args.dry_run
+    force = args.force
+    pending: list[str] = []
+
+    def process_created(entries: list[dict], use_sudo: bool) -> None:
+        for entry in reversed(entries):
+            p = Path(entry["path"])
+            if _is_protected(p):
+                continue
+            if not p.exists() and not p.is_symlink():
+                continue
+            expected = entry.get("sha256", "")
+            if expected and not force:
+                current = sha256_path(p)
+                if current != expected:
+                    msg = f"Conservado (modificado tras instalar): {p}"
+                    print(f"[!] {msg}")
+                    pending.append(msg)
+                    continue
+            print(f"[-] Eliminando archivo de Winnux: {p}")
+            _remove_path(p, use_sudo, dry)
+
+    def process_backups(entries: list[dict], use_sudo: bool) -> None:
+        for entry in reversed(entries):
+            p = Path(entry["path"])
+            b = Path(entry["backup"])
+            if _is_protected(p) or (not b.exists() and not b.is_symlink()):
+                continue
+            expected = entry.get("installed_sha256", "")
+            if expected and not force and (p.exists() or p.is_symlink()):
+                current = sha256_path(p)
+                if current != expected:
+                    msg = f"Conservado (modificado tras instalar): {p} (respaldo original en {b})"
+                    print(f"[!] {msg}")
+                    pending.append(msg)
+                    continue
+            print(f"[+] Restaurando configuración previa: {p}")
+            _restore_backup(b, p, bool(entry.get("is_dir", False)), use_sudo, dry)
+
+    process_created(data.get("user_created", []), use_sudo=False)
+    process_backups(data.get("user_backups", []), use_sudo=False)
+
+    for mime_type, prev in data.get("mime_previous", {}).items():
+        if prev and shutil.which("xdg-mime"):
+            print(f"[+] Restaurando asociación MIME {mime_type} -> {prev}")
+            if not dry:
+                subprocess.run(["xdg-mime", "default", prev, mime_type], check=False)
+
+    if not args.user_only:
+        process_created(data.get("system_created", []), use_sudo=True)
+        process_backups(data.get("system_backups", []), use_sudo=True)
+
+        for svc in reversed(data.get("services", [])):
+            name = svc.get("name", "")
+            if not name:
+                continue
+            was_enabled = svc.get("was_enabled", "")
+            was_active = svc.get("was_active", "")
+            action = svc.get("action", "")
+            print(f"[+] Restaurando servicio {name} (antes: {was_enabled}/{was_active})")
+            if action == "masked":
+                _run_priv(["systemctl", "unmask", name], True, dry)
+            if was_enabled == "enabled":
+                _run_priv(["systemctl", "enable", name], True, dry)
+            elif was_enabled == "disabled":
+                _run_priv(["systemctl", "disable", name], True, dry)
+            if was_active == "active":
+                _run_priv(["systemctl", "start", name], True, dry)
+            elif was_active == "inactive":
+                _run_priv(["systemctl", "stop", name], True, dry)
+
+        if not dry and os.environ.get("WINNUX_SKIP_SUDO") != "1":
+            if shutil.which("sysctl"):
+                _run_priv(["sysctl", "--system"], True, dry)
+            if shutil.which("udevadm"):
+                _run_priv(["udevadm", "control", "--reload-rules"], True, dry)
+            if shutil.which("systemctl"):
+                _run_priv(["systemctl", "daemon-reload"], True, dry)
+
+    if pending:
+        print("\n[!] Elementos conservados por modificaciones posteriores del usuario:")
+        for item in pending:
+            print(f"    - {item}")
+    else:
+        print("[✓] Todos los archivos y ajustes registrados fueron restaurados.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Estado de instalación reversible de Winnux")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_init = sub.add_parser("init")
+    p_init.add_argument("manifest")
+    p_init.add_argument("version")
+    p_init.add_argument("--system-tuning", action="store_true")
+
+    for name in ("backup-user", "record-user-installed", "backup-system", "record-system-installed"):
+        p = sub.add_parser(name)
+        p.add_argument("manifest")
+        if "backup-" in name:
+            p.add_argument("backup_root")
+        p.add_argument("target")
+
+    p_mime = sub.add_parser("record-mime")
+    p_mime.add_argument("manifest")
+    p_mime.add_argument("mime_type")
+    p_mime.add_argument("previous")
+
+    p_svc = sub.add_parser("record-service")
+    p_svc.add_argument("manifest")
+    p_svc.add_argument("service")
+    p_svc.add_argument("was_enabled")
+    p_svc.add_argument("was_active")
+    p_svc.add_argument("action")
+
+    p_res = sub.add_parser("restore")
+    p_res.add_argument("manifest")
+    p_res.add_argument("--user-only", action="store_true")
+    p_res.add_argument("--dry-run", action="store_true")
+    p_res.add_argument("--force", action="store_true")
+
+    args = parser.parse_args()
+    if args.cmd == "init":
+        return cmd_init(args)
+    if args.cmd == "backup-user":
+        return _backup_entry(Path(args.manifest), "user_backups", "user_created", Path(args.backup_root), Path(args.target))
+    if args.cmd == "record-user-installed":
+        return _record_installed(Path(args.manifest), "user_backups", "user_created", Path(args.target))
+    if args.cmd == "backup-system":
+        return _backup_entry(Path(args.manifest), "system_backups", "system_created", Path(args.backup_root), Path(args.target))
+    if args.cmd == "record-system-installed":
+        return _record_installed(Path(args.manifest), "system_backups", "system_created", Path(args.target))
+    if args.cmd == "record-mime":
+        return cmd_record_mime(args)
+    if args.cmd == "record-service":
+        return cmd_record_service(args)
+    if args.cmd == "restore":
+        return cmd_restore(args)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

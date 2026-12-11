@@ -19,7 +19,7 @@
     <property name="DecorationLayout" type="string" value="menu:minimize,maximize,close"/>
     <property name="ButtonImages" type="bool" value="false"/>
     <property name="MenuImages" type="bool" value="false"/>
-    <property name="EnableAnimations" type="bool" value="false"/>
+    <property name="EnableAnimations" type="bool" value="true"/>
     <property name="EnableEventSounds" type="bool" value="false"/>
     <property name="EnableInputFeedbackSounds" type="bool" value="false"/>
     <property name="ColorPalette" type="string" value=""/>

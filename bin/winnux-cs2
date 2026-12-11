@@ -1,4 +1,24 @@
 #!/usr/bin/env bash
-# Optimizador de Winnux para Counter-Strike 2 (delega en el motor universal winnux-game)
-export WINNUX_SHADER_CACHE="/mnt/almacenamiento/SteamLibrary/steamapps/shadercache/730/nv_cache"
-exec "$(dirname "$0")/winnux-game" "$@" -novid -nojoy +exec autoexec.cfg
+# Perfil competitivo de Winnux para Counter-Strike 2 nativo (Vulkan).
+set -u
+
+if [ "$#" -eq 0 ]; then
+    printf 'Uso: winnux-cs2 <comando de Steam> [argumentos...]\n' >&2
+    exit 2
+fi
+
+export WINNUX_GAME_PROFILE=competitive
+export WINNUX_SHADER_CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/winnux/cs2-nvidia-shaders"
+
+# No fuerza resolución, escalado ni autoexec: dependen del monitor/equipo.
+ARGS=("$@")
+has_novid=0
+has_nojoy=0
+for arg in "$@"; do
+    [ "$arg" = "-novid" ] && has_novid=1
+    [ "$arg" = "-nojoy" ] && has_nojoy=1
+done
+[ "$has_novid" -eq 0 ] && ARGS+=("-novid")
+[ "$has_nojoy" -eq 0 ] && ARGS+=("-nojoy")
+
+exec "$(dirname "$0")/winnux-game" "${ARGS[@]}"

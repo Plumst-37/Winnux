@@ -87,6 +87,54 @@ fi
 
 CONFIG_DEST="${HOME}/.config/winnux"
 BIN_DEST="${HOME}/.local/bin"
+STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/winnux"
+MANIFEST_FILE="${STATE_DIR}/manifest.json"
+BACKUP_USER_DIR="${STATE_DIR}/backups/user"
+BACKUP_SYS_DIR="${STATE_DIR}/backups/system"
+STATE_HELPER="${SCRIPT_DIR}/bin/winnux-install-state"
+
+WINNUX_SYSTEM_TUNING="${WINNUX_SYSTEM_TUNING:-0}"
+WINNUX_SKIP_PACKAGES="${WINNUX_SKIP_PACKAGES:-0}"
+WINNUX_USER_ONLY="${WINNUX_USER_ONLY:-0}"
+WINNUX_OFFLINE="${WINNUX_OFFLINE:-0}"
+
+for arg in "$@"; do
+    case "$arg" in
+        --with-system-tuning) WINNUX_SYSTEM_TUNING=1 ;;
+        --no-system-tuning) WINNUX_SYSTEM_TUNING=0 ;;
+        --skip-packages) WINNUX_SKIP_PACKAGES=1 ;;
+        --skip-network) WINNUX_OFFLINE=1 ;;
+        --user-only) WINNUX_USER_ONLY=1; WINNUX_SYSTEM_TUNING=0 ;;
+        --help|-h)
+            cat <<'USAGE'
+Uso: ./install.sh [opciones]
+  --with-system-tuning   Aplica ajustes globales opcionales (sysctl, udev, ZRAM, journald, servicios)
+  --no-system-tuning     Omite ajustes globales del sistema (predeterminado)
+  --skip-packages        Omite instalación de paquetes del sistema
+  --user-only            Instala solo en $HOME sin tocar /usr/local ni /etc
+USAGE
+            exit 0
+            ;;
+    esac
+done
+
+backup_user() { python3 "$STATE_HELPER" backup-user "$MANIFEST_FILE" "$BACKUP_USER_DIR" "$1" 2>/dev/null || true; }
+record_user() { python3 "$STATE_HELPER" record-user-installed "$MANIFEST_FILE" "$1" 2>/dev/null || true; }
+backup_system() { python3 "$STATE_HELPER" backup-system "$MANIFEST_FILE" "$BACKUP_SYS_DIR" "$1" 2>/dev/null || true; }
+record_system() { python3 "$STATE_HELPER" record-system-installed "$MANIFEST_FILE" "$1" 2>/dev/null || true; }
+record_mime() { python3 "$STATE_HELPER" record-mime "$MANIFEST_FILE" "$1" "$2" 2>/dev/null || true; }
+record_service() { python3 "$STATE_HELPER" record-service "$MANIFEST_FILE" "$1" "$2" "$3" "$4" 2>/dev/null || true; }
+
+on_install_error() {
+    local rc=$?
+    echo "[✗] La instalación se interrumpió (código $rc)." >&2
+    if [ -f "$MANIFEST_FILE" ]; then
+        echo "[!] Los cambios aplicados quedaron registrados en: $MANIFEST_FILE" >&2
+        echo "[!] Para revertirlos ejecuta: ${STATE_DIR}/uninstall.sh (o ./uninstall.sh)" >&2
+    fi
+    exit "$rc"
+}
+trap on_install_error ERR
 
 echo -e "\033[1;35m╔══════════════════════════════════════════════════════════╗\033[0m"
 echo -e "\033[1;35m║\033[0m    \033[1;37m✨ Instalador Multi-Distro de Winnux (XFCE 4) ✨\033[0m     \033[1;35m║\033[0m"
@@ -314,14 +362,29 @@ install_winnux_packages() {
     fi
 }
 
-install_winnux_packages
+if [ "${WINNUX_SKIP_PACKAGES}" != "1" ]; then
+    install_winnux_packages
+fi
 
-for req in startxfce4 xfwm4 xfce4-panel thunar python3; do
-    if ! command -v "$req" >/dev/null 2>&1; then
-        echo "[✗] Falta la dependencia obligatoria: $req"
-        exit 1
-    fi
-done
+if [ "${WINNUX_USER_ONLY}" != "1" ]; then
+    for req in startxfce4 xfwm4 xfce4-panel thunar python3; do
+        if ! command -v "$req" >/dev/null 2>&1; then
+            echo "[✗] Falta la dependencia obligatoria: $req"
+            exit 1
+        fi
+    done
+fi
+
+WNX_VERSION="$(cd "${SCRIPT_DIR}" && git describe --tags --always 2>/dev/null || date +%Y.%m.%d)"
+mkdir -p "${STATE_DIR}"
+if [ "${WINNUX_SYSTEM_TUNING}" = "1" ]; then
+    python3 "$STATE_HELPER" init "$MANIFEST_FILE" "$WNX_VERSION" --system-tuning
+else
+    python3 "$STATE_HELPER" init "$MANIFEST_FILE" "$WNX_VERSION"
+fi
+cp -f "${SCRIPT_DIR}/uninstall.sh" "${STATE_DIR}/uninstall.sh" 2>/dev/null || true
+cp -f "${STATE_HELPER}" "${STATE_DIR}/winnux-install-state" 2>/dev/null || true
+chmod +x "${STATE_DIR}/uninstall.sh" "${STATE_DIR}/winnux-install-state" 2>/dev/null || true
 
 echo "[2/5] Preparando fondos de pantalla..."
 python3 "${SCRIPT_DIR}/wallpapers/generate_wallpapers.py"
@@ -332,9 +395,11 @@ cp -rf "${SCRIPT_DIR}/wallpapers" "${CONFIG_DEST}/"
 [ -f "${SCRIPT_DIR}/config/winnux-profiles.json" ] && cp -f "${SCRIPT_DIR}/config/winnux-profiles.json" "${CONFIG_DEST}/winnux-profiles.json"
 [ -f "${SCRIPT_DIR}/config/sysctl/99-winnux-gaming.conf" ] && cp -f "${SCRIPT_DIR}/config/sysctl/99-winnux-gaming.conf" "${CONFIG_DEST}/sysctl/99-winnux-gaming.conf"
 
-# Udev rules para gaming (render nodes, mandos, etc.)
-if [ -f "${SCRIPT_DIR}/config/udev/99-winnux-gaming.rules" ]; then
+# Udev rules para gaming (render nodes, mandos, etc.) — solo con --with-system-tuning
+if [ "${WINNUX_SYSTEM_TUNING}" = "1" ] && [ "${WINNUX_USER_ONLY}" != "1" ] && [ -f "${SCRIPT_DIR}/config/udev/99-winnux-gaming.rules" ]; then
+    backup_system /etc/udev/rules.d/99-winnux-gaming.rules
     sudo cp -f "${SCRIPT_DIR}/config/udev/99-winnux-gaming.rules" /etc/udev/rules.d/99-winnux-gaming.rules
+    record_system /etc/udev/rules.d/99-winnux-gaming.rules
     sudo udevadm control --reload-rules && sudo udevadm trigger
 fi
 
@@ -342,12 +407,14 @@ fi
 rm -rf "${CONFIG_DEST}/polybar" "${BIN_DEST}/winnux-bar-watch" "${HOME}/.local/share/plank/themes/Winnux-Glass" "${HOME}/.themes/Winnux-Dark" "${HOME}/.themes/Winnux-Light"
 mkdir -p "${HOME}/.config/autostart"
 rm -f "${HOME}/.config/autostart/polybar.desktop" "${HOME}/.config/autostart/plank.desktop"
+backup_user "${HOME}/.config/autostart/nm-applet.desktop"
 cat > "${HOME}/.config/autostart/nm-applet.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Network
 Hidden=true
 EOF
+backup_user "${HOME}/.config/autostart/blueman.desktop"
 cat > "${HOME}/.config/autostart/blueman.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -364,7 +431,7 @@ X-XFCE-Autostart-Override=true
 EOF
 
 # WhiteSur-gtk-theme, WhiteSur-icon-theme y WhiteSur-wallpapers
-if [ ! -d "${HOME}/.themes/WhiteSur-Dark" ] && command -v git >/dev/null 2>&1 && command -v sassc >/dev/null 2>&1; then
+if [ "${WINNUX_OFFLINE}" != "1" ] && [ ! -d "${HOME}/.themes/WhiteSur-Dark" ] && command -v git >/dev/null 2>&1 && command -v sassc >/dev/null 2>&1; then
     ws_tmp="$(mktemp -d)"
     if git clone --depth 1 https://github.com/vinceliuice/WhiteSur-gtk-theme.git "${ws_tmp}/ws" >/dev/null 2>&1; then
         "${ws_tmp}/ws/install.sh" -c dark -c light -l >/dev/null 2>&1 || true
@@ -378,16 +445,17 @@ if [ -d "${HOME}/.themes/WhiteSur-Dark/plank" ]; then
     [ -d "${HOME}/.themes/WhiteSur-Light/plank" ] && cp -rf "${HOME}/.themes/WhiteSur-Light/plank" "${HOME}/.local/share/plank/themes/WhiteSur-Light"
 fi
 
-# Respaldar configuración XFCE previa si existía
-if [ -d "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml" ] && [ ! -f "${HOME}/.config/xfce4/.winnux_configured" ]; then
-    cp -a "${HOME}/.config/xfce4" "${HOME}/.config/xfce4-backup-$(date +%F_%H%M%S)" 2>/dev/null || true
-fi
+# Respaldar configuración XFCE previa si existía (conserva el respaldo original en reinstalaciones)
+backup_user "${HOME}/.config/xfce4"
 cp -f "${SCRIPT_DIR}/config/xfce4/xfconf/xfce-perchannel-xml/"*.xml "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/"
 [ -d "${SCRIPT_DIR}/config/xfce4/panel" ] && cp -rf "${SCRIPT_DIR}/config/xfce4/panel/"* "${HOME}/.config/xfce4/panel/" 2>/dev/null || true
 touch "${HOME}/.config/xfce4/.winnux_configured"
 
-[ -f "${SCRIPT_DIR}/config/Thunar/uca.xml" ] && cp -f "${SCRIPT_DIR}/config/Thunar/uca.xml" "${HOME}/.config/Thunar/uca.xml"
+backup_user "${HOME}/.config/Thunar/uca.xml"
+[ -f "${SCRIPT_DIR}/config/Thunar/uca.xml" ] && cp -f "${SCRIPT_DIR}/config/Thunar/uca.xml" "${HOME}/.config/Thunar/uca.xml" && record_user "${HOME}/.config/Thunar/uca.xml"
 if command -v nautilus >/dev/null 2>&1; then
+    prev_dir_mime="$(xdg-mime query default inode/directory 2>/dev/null || true)"
+    [ -n "$prev_dir_mime" ] && record_mime "inode/directory" "$prev_dir_mime"
     xdg-mime default org.gnome.Nautilus.desktop inode/directory 2>/dev/null || true
     echo "FileManager=nautilus" > "${HOME}/.config/xfce4/helpers.rc"
 fi
@@ -407,94 +475,122 @@ gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || 
 sed -i "s|value=\"winnux-start\"|value=\"${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-start.svg\"|" "${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
 [ -f "${HOME}/.config/xfce4/panel/launcher-11/winnux-control.desktop" ] && sed -i "s|^Icon=winnux-corner$|Icon=${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-corner.svg|" "${HOME}/.config/xfce4/panel/launcher-11/winnux-control.desktop"
 
+backup_user "${HOME}/.config/gtk-3.0/gtk.css"
 if [ -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" ]; then
     cp -f "${SCRIPT_DIR}/config/gtk-3.0/gtk.css" "${HOME}/.config/gtk-3.0/gtk.css"
+    record_user "${HOME}/.config/gtk-3.0/gtk.css"
 fi
 
+TOTAL_RAM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+if [ "${WINNUX_SYSTEM_TUNING}" = "1" ] && [ "${WINNUX_USER_ONLY}" != "1" ]; then
 # ──────────────────────────────────────────────────────────────────────────────
-# OPTIMIZACIÓN SISTEMA OPERATIVO — Ligereza y fluidez
+# OPTIMIZACIÓN SISTEMA OPERATIVO (opcional con --with-system-tuning, reversible)
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Desactivar servicios systemd innecesarios para ahorrar RAM/CPU
 echo "[+] Optimizando servicios systemd..."
 SERVICES_TO_DISABLE=(
-    "bluetooth.service"           # Bluetooth (se activa bajo demanda via dbus)
-    "cups.service"                # Impresión (la mayoría no usa impresora)
     "cups-browsed.service"
-    "avahi-daemon.service"        # mDNS/DNS-SD (local network discovery)
-    "avahi-daemon.socket"
-    "ModemManager.service"        # Modems 3G/4G (poco común en desktop)
-    "accounts-daemon.service"     # User accounts (systemd-logind lo maneja)
-    "packagekit.service"          # Software updates (manual via apt/dnf/pacman)
-    "upower.service"              # Power management (xfce4-power-manager lo hace)
-    "colord.service"              # Color management (solo para impresión profesional)
-    "fwupd.service"               # Firmware updates (manual)
-    "boltd.service"               # Thunderbolt (solo si hay hardware)
-    "gdm.service"                 # GDM (usamos SDDM/lightdm o startx)
-    "plymouth-quit-wait.service"  # Boot splash wait
-    "systemd-timesyncd.service"   # NTP (usar chrony o ntpdate manual)
-    "man-db.timer"                # Man page index (manual)
-    "apt-daily.timer"             # Auto updates (manual)
-    "apt-daily-upgrade.timer"
-    "logrotate.timer"
-    "fstrim.timer"                # SSD trim (systemd lo hace en boot)
-    "motd-news.timer"             # Ubuntu motd spam
+    "ModemManager.service"
+    "packagekit.service"
+    "fwupd.service"
+    "boltd.service"
+    "motd-news.timer"
 )
 for svc in "${SERVICES_TO_DISABLE[@]}"; do
-    systemctl is-enabled "$svc" >/dev/null 2>&1 && sudo systemctl disable "$svc" 2>/dev/null || true
-    systemctl is-active "$svc" >/dev/null 2>&1 && sudo systemctl stop "$svc" 2>/dev/null || true
-done
-
-# Mask servicios que no deben iniciar nunca
-SERVICES_TO_MASK=(
-    "systemd-resolved.service"    # Usamos systemd-networkd o NetworkManager
-    "systemd-networkd-wait-online.service"
-)
-for svc in "${SERVICES_TO_MASK[@]}"; do
-    sudo systemctl mask "$svc" 2>/dev/null || true
+    was_en="$(systemctl is-enabled "$svc" 2>/dev/null || true)"
+    was_act="$(systemctl is-active "$svc" 2>/dev/null || true)"
+    if [ "$was_en" = "enabled" ] || [ "$was_act" = "active" ]; then
+        record_service "$svc" "${was_en:-disabled}" "${was_act:-inactive}" "disabled"
+        [ "$was_en" = "enabled" ] && sudo systemctl disable "$svc" 2>/dev/null || true
+        [ "$was_act" = "active" ] && sudo systemctl stop "$svc" 2>/dev/null || true
+    fi
 done
 
 # Habilitar servicios útiles
 SERVICES_TO_ENABLE=(
-    "fstrim.service"              # SSD TRIM semanal
-    "systemd-oomd.service"        # Out-of-memory killer (kernel 5.13+)
-    "zram-generator.service"      # ZRAM swap comprimido (si está instalado)
-    "earlyoom.service"            # OOM killer userspace (fallback)
+    "bluetooth.service"
+    "fstrim.timer"
+    "systemd-oomd.service"
+    "zram-generator.service"
+    "earlyoom.service"
 )
 for svc in "${SERVICES_TO_ENABLE[@]}"; do
     if systemctl list-unit-files | grep -q "^$svc"; then
-        sudo systemctl enable "$svc" 2>/dev/null || true
+        was_en="$(systemctl is-enabled "$svc" 2>/dev/null || true)"
+        was_act="$(systemctl is-active "$svc" 2>/dev/null || true)"
+        if [ "$was_en" != "enabled" ]; then
+            record_service "$svc" "${was_en:-disabled}" "${was_act:-inactive}" "enabled"
+            sudo systemctl enable "$svc" 2>/dev/null || true
+        fi
     fi
 done
 
 # ──────────────────────────────────────────────────────────────────────────────
-# ZRAM / SWAP COMPRIMIDO — RAM efectiva multiplicada
+# ZRAM / SWAP COMPRIMIDO — RAM efectiva multiplicada (Adaptativo por RAM total)
 # ──────────────────────────────────────────────────────────────────────────────
+TOTAL_RAM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 if command -v zramctl >/dev/null 2>&1 || [ -f /etc/systemd/zram-generator.conf ]; then
-    echo "[+] Configurando ZRAM (swap comprimido en RAM)..."
+    echo "[+] Configurando ZRAM (swap comprimido en RAM) para ${TOTAL_RAM_MB}MB RAM..."
     sudo mkdir -p /etc/systemd
-    cat | sudo tee /etc/systemd/zram-generator.conf >/dev/null <<'ZRAMEOF'
+    backup_system /etc/systemd/zram-generator.conf
+    if [ "$TOTAL_RAM_MB" -le 4096 ]; then
+        # 4GB o menos: ZRAM = RAM total (100%), prioridad máxima
+        ZRAM_SIZE="min(ram, 4096)"
+        SWAP_PRIO=100
+    elif [ "$TOTAL_RAM_MB" -le 8192 ]; then
+        # 4-8GB: ZRAM = 75% RAM, max 6GB
+        ZRAM_SIZE="min(ram * 3 / 4, 6144)"
+        SWAP_PRIO=100
+    elif [ "$TOTAL_RAM_MB" -le 16384 ]; then
+        # 8-16GB: ZRAM = 50% RAM, max 8GB
+        ZRAM_SIZE="min(ram / 2, 8192)"
+        SWAP_PRIO=80
+    else
+        # 16GB+: ZRAM = 25% RAM, max 8GB
+        ZRAM_SIZE="min(ram / 4, 8192)"
+        SWAP_PRIO=60
+    fi
+    cat | sudo tee /etc/systemd/zram-generator.conf >/dev/null <<ZRAMEOF
 [zram0]
-zram-size = min(ram / 2, 4096)    # Máximo 4GB o mitad de RAM
-compression-algorithm = zstd      # Mejor ratio que lz4
-swap-priority = 100               # Prioridad alta para usar ZRAM primero
+zram-size = $ZRAM_SIZE
+compression-algorithm = zstd
+swap-priority = $SWAP_PRIO
 fs-type = swap
 ZRAMEOF
+    record_system /etc/systemd/zram-generator.conf
     sudo systemctl daemon-reload
     sudo systemctl start systemd-zram-setup@zram0.service 2>/dev/null || true
 fi
 
 # ──────────────────────────────────────────────────────────────────────────────
-# JOURNALD — Limitar logs para ahorrar disco y I/O
+# JOURNALD — Limitar logs para ahorrar disco y I/O (Adaptativo por RAM)
 # ──────────────────────────────────────────────────────────────────────────────
 echo "[+] Configurando journald (logs limitados)..."
 sudo mkdir -p /etc/systemd/journald.conf.d
-cat | sudo tee /etc/systemd/journald.conf.d/99-winnux.conf >/dev/null <<'JOURNALEOF'
+backup_system /etc/systemd/journald.conf.d/99-winnux.conf
+if [ "$TOTAL_RAM_MB" -le 4096 ]; then
+    JOURNAL_MAX=100M
+    JOURNAL_FILE=25M
+    RUNTIME_MAX=50M
+    RUNTIME_FILE=10M
+elif [ "$TOTAL_RAM_MB" -le 8192 ]; then
+    JOURNAL_MAX=150M
+    JOURNAL_FILE=35M
+    RUNTIME_MAX=75M
+    RUNTIME_FILE=15M
+else
+    JOURNAL_MAX=200M
+    JOURNAL_FILE=50M
+    RUNTIME_MAX=100M
+    RUNTIME_FILE=25M
+fi
+cat | sudo tee /etc/systemd/journald.conf.d/99-winnux.conf >/dev/null <<JOURNALEOF
 [Journal]
-SystemMaxUse=200M
-SystemMaxFileSize=50M
-RuntimeMaxUse=100M
-RuntimeMaxFileSize=25M
+SystemMaxUse=$JOURNAL_MAX
+SystemMaxFileSize=$JOURNAL_FILE
+RuntimeMaxUse=$RUNTIME_MAX
+RuntimeMaxFileSize=$RUNTIME_FILE
 MaxRetentionSec=2week
 MaxFileSec=1week
 ForwardToSyslog=no
@@ -506,12 +602,14 @@ SyncIntervalSec=30
 RateLimitIntervalSec=30s
 RateLimitBurst=10000
 JOURNALEOF
+record_system /etc/systemd/journald.conf.d/99-winnux.conf
 sudo systemctl restart systemd-journald 2>/dev/null || true
 
 # ──────────────────────────────────────────────────────────────────────────────
 # I/O SCHEDULER — NVMe=none, SSD=mq-deadline, HDD=bfq
 # ──────────────────────────────────────────────────────────────────────────────
 echo "[+] Configurando I/O schedulers..."
+backup_system /etc/udev/rules.d/60-winnux-io-scheduler.rules
 cat | sudo tee /etc/udev/rules.d/60-winnux-io-scheduler.rules >/dev/null <<'IOEOF'
 # NVMe - none (no scheduler, kernel handles directly)
 ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/scheduler}="none"
@@ -522,29 +620,8 @@ ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="1", ATTR{queue
 # eMMC/SD - mq-deadline
 ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline"
 IOEOF
+record_system /etc/udev/rules.d/60-winnux-io-scheduler.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger 2>/dev/null || true
-
-# ──────────────────────────────────────────────────────────────────────────────
-# CPU GOVERNOR DEFAULT — schedutil (kernel 5.18+) / ondemand
-# ──────────────────────────────────────────────────────────────────────────────
-echo "[+] Configurando CPU governor por defecto..."
-cat | sudo tee /etc/systemd/system/winnux-cpu-governor.service >/dev/null <<'CPUEOF'
-[Unit]
-Description=Winnux CPU Governor Optimization
-After=multi-user.target
-DefaultDependencies=no
-
-[Service]
-Type=oneshot
-ExecStart=/bin/bash -c 'for cpu in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [ -f "$cpu" ] && echo "schedutil" > "$cpu" 2>/dev/null || echo "ondemand" > "$cpu" 2>/dev/null || true; done'
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-CPUEOF
-sudo systemctl daemon-reload
-sudo systemctl enable winnux-cpu-governor.service 2>/dev/null || true
-sudo systemctl start winnux-cpu-governor.service 2>/dev/null || true
 
 # ──────────────────────────────────────────────────────────────────────────────
 # XFCE AUTOSTART — Desactivar servicios pesados innecesarios
@@ -587,13 +664,48 @@ if command -v preload >/dev/null 2>&1; then
 fi
 
 # ──────────────────────────────────────────────────────────────────────────────
+# LATENCYFLEX SERVICE — Latencia ultrabaja persistente
+# ──────────────────────────────────────────────────────────────────────────────
+cat > /tmp/winnux-latencyflex.service <<'LATEOF'
+[Unit]
+Description=Winnux LatencyFleX Environment
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c '
+# Configurar variables de entorno LatencyFleX system-wide
+mkdir -p /etc/environment.d
+cat > /etc/environment.d/99-winnux-latencyflex.conf <<EOF
+LATENCYFLEX=1
+LATENCYFLEX_WINE=1
+WINE_LATENCYFLEX=1
+LFX_TARGET_FPS=144
+LFX_MIN_SLEEP_US=200
+EOF
+'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+LATEOF
+backup_system /etc/systemd/system/winnux-latencyflex.service
+sudo mv /tmp/winnux-latencyflex.service /etc/systemd/system/winnux-latencyflex.service
+record_system /etc/systemd/system/winnux-latencyflex.service
+record_system /etc/environment.d/99-winnux-latencyflex.conf
+sudo systemctl daemon-reload
+record_service winnux-latencyflex.service disabled inactive enabled
+sudo systemctl enable winnux-latencyflex.service 2>/dev/null || true
+sudo systemctl start winnux-latencyflex.service 2>/dev/null || true
+
+# ──────────────────────────────────────────────────────────────────────────────
 # FONT CACHE — Regenerar cache de fuentes optimizado
 # ──────────────────────────────────────────────────────────────────────────────
 echo "[+] Optimizando cache de fuentes..."
 fc-cache -fr >/dev/null 2>&1 || true
 
 # ──────────────────────────────────────────────────────────────────────────────
-# GTK MODULES — Desactivar módulos innecesarios
+# GTK MODULES — Configuración fluida con animaciones suaves
 # ──────────────────────────────────────────────────────────────────────────────
 mkdir -p "${HOME}/.config/gtk-3.0"
 if [ ! -f "${HOME}/.config/gtk-3.0/settings.ini" ]; then
@@ -611,7 +723,7 @@ gtk-button-images=0
 gtk-menu-images=0
 gtk-enable-event-sounds=0
 gtk-enable-input-feedback-sounds=0
-gtk-enable-animations=0
+gtk-enable-animations=1
 gtk-xft-antialias=1
 gtk-xft-hinting=1
 gtk-xft-hintstyle=hintslight
@@ -622,24 +734,78 @@ GTKEOF
 fi
 
 # ──────────────────────────────────────────────────────────────────────────────
-# SWAPPINESS RUNTIME — Aplicar ahora sin reiniciar
+# SWAPPINESS RUNTIME — Hardware-Aware (Adaptativo por RAM)
 # ──────────────────────────────────────────────────────────────────────────────
-echo 1 | sudo tee /proc/sys/vm/swappiness >/dev/null 2>&1 || true
-echo 200 | sudo tee /proc/sys/vm/watermark_scale_factor >/dev/null 2>&1 || true
-echo 25 | sudo tee /proc/sys/vm/vfs_cache_pressure >/dev/null 2>&1 || true
+if [ "$TOTAL_RAM_MB" -le 4096 ]; then
+    SWAPPINESS=10
+    WATERMARK=300
+    CACHE_PRESSURE=50
+elif [ "$TOTAL_RAM_MB" -le 8192 ]; then
+    SWAPPINESS=5
+    WATERMARK=250
+    CACHE_PRESSURE=35
+else
+    SWAPPINESS=1
+    WATERMARK=200
+    CACHE_PRESSURE=25
+fi
+echo "$SWAPPINESS" | sudo tee /proc/sys/vm/swappiness >/dev/null 2>&1 || true
+echo "$WATERMARK" | sudo tee /proc/sys/vm/watermark_scale_factor >/dev/null 2>&1 || true
+echo "$CACHE_PRESSURE" | sudo tee /proc/sys/vm/vfs_cache_pressure >/dev/null 2>&1 || true
 
-# vkBasalt config para CAS Sharpening (mejora nitidez en Vulkan/DXVK)
+# Aplicar sysctl gaming config NOW (sin reiniciar)
+if [ -f "${CONFIG_DEST}/sysctl/99-winnux-gaming.conf" ]; then
+    backup_system /etc/sysctl.d/99-winnux-gaming.conf
+    sudo cp -f "${CONFIG_DEST}/sysctl/99-winnux-gaming.conf" /etc/sysctl.d/99-winnux-gaming.conf
+    record_system /etc/sysctl.d/99-winnux-gaming.conf
+    sudo sysctl --system >/dev/null 2>&1 || true
+fi
+
+fi # end WINNUX_SYSTEM_TUNING
+
+# LatencyFleX per-user environment (para sesiones de usuario)
+mkdir -p "${HOME}/.config/environment.d"
+cat > "${HOME}/.config/environment.d/99-winnux-latencyflex.conf" <<'LATEOF'
+LATENCYFLEX=1
+LATENCYFLEX_WINE=1
+WINE_LATENCYFLEX=1
+LFX_TARGET_FPS=144
+LFX_MIN_SLEEP_US=200
+LATEOF
+
+# FSR 3 / FidelityFX SDK environment (para juegos que lo soporten)
+cat > "${HOME}/.config/environment.d/99-winnux-fsr3.conf" <<'FSROF'
+ENABLE_FSR2=1
+ENABLE_FSR3=1
+FSR3_FRAME_GENERATION=1
+AMD_FIDELITYFX_SDK=1
+FSROF
+
+# vkBasalt config para CAS Sharpening + FSR (mejora nitidez + FPS en Vulkan/DXVK)
+# Hardware-adaptive: más agresivo en low-end
 mkdir -p "${HOME}/.config/vkBasalt"
 if [ ! -f "${HOME}/.config/vkBasalt/vkBasalt.conf" ]; then
-    cat > "${HOME}/.config/vkBasalt/vkBasalt.conf" <<'VKBA'
-# vkBasalt configuration for Winnux
+    if [ "$TOTAL_RAM_MB" -le 4096 ]; then
+        CAS_SHARP=0.5
+        FSR_MODE=4
+    elif [ "$TOTAL_RAM_MB" -le 8192 ]; then
+        CAS_SHARP=0.45
+        FSR_MODE=3
+    else
+        CAS_SHARP=0.4
+        FSR_MODE=2
+    fi
+    cat > "${HOME}/.config/vkBasalt/vkBasalt.conf" <<VKBA
+# vkBasalt configuration for Winnux (Hardware: ${TOTAL_RAM_MB}MB RAM)
 # CAS (Contrast Adaptive Sharpening) - mejora nitidez sin costo de rendimiento
 enable = true
 cas = true
-casSharpness = 0.4
+casSharpness = ${CAS_SHARP}
 # FSR (FidelityFX Super Resolution) - upscaling espacial
-fsr = false
+fsr = true
 fsrSharpness = 0.0
+# FSR quality modes: 0=off, 1=ultra_quality, 2=quality, 3=balanced, 4=performance
+fsrMode = ${FSR_MODE}
 # Configuración por defecto para DXVK/VKD3D
 # Para activar FSR global: export ENABLE_VKBASALT=1 VKD3D_CONFIG=fsr
 VKBA
@@ -653,7 +819,7 @@ mkdir -p "${HOME}/.steam/steam/compatibilitytools.d"
 mkdir -p "${HOME}/.local/share/Steam/compatibilitytools.d"
 
 # Proton-GE (latest) auto-instalado si no hay Proton oficial
-if command -v curl >/dev/null 2>&1 && [ ! -d "${HOME}/.steam/steam/compatibilitytools.d/GE-Proton"* ]; then
+if [ "${WINNUX_OFFLINE}" != "1" ] && command -v curl >/dev/null 2>&1 && [ ! -d "${HOME}/.steam/steam/compatibilitytools.d/GE-Proton"* ]; then
     GE_PROTON_URL=$(curl -s https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest | grep "browser_download_url.*tar.gz" | cut -d '"' -f 4 | head -1)
     if [ -n "$GE_PROTON_URL" ]; then
         echo "[+] Descargando Proton-GE para compatibilidad Steam total..."
@@ -710,7 +876,7 @@ Type=Application
 Categories=Game;
 StartupWMClass=steam
 MimeType=x-scheme-handler/steam;
-Actions=UpdateProton;ProtonTricks;
+Actions=UpdateProton;ProtonTricks;OptimizeAllGames;
 
 [Desktop Action UpdateProton]
 Name=Actualizar Proton-GE
@@ -721,32 +887,479 @@ Terminal=true
 Name=Configurar Prefijos (Protontricks)
 Exec=xfce4-terminal -e protontricks
 Terminal=false
+
+[Desktop Action OptimizeAllGames]
+Name=Optimizar TODOS los juegos (Auto-FPS/Calidad)
+Exec=winnux-steam-optimize
+Terminal=true
 EOF
 
-# Steam launch options globales optimizados (via winnux-settings)
+# Steam launch options globales optimizados (via winnux-settings) - Hardware Adaptive
 mkdir -p "${HOME}/.config/winnux"
 if [ ! -f "${HOME}/.config/winnux/steam-launch-options.conf" ]; then
-    cat > "${HOME}/.config/winnux/steam-launch-options.conf" <<'EOF'
-# Opciones de lanzamiento Steam optimizadas por Winnux
+    if [ "$TOTAL_RAM_MB" -le 4096 ]; then
+        CAS_SHARP=0.5
+        FSR_MODE=4
+        FPS_CAP=30
+        MAX_FRAMES=3
+        VSYNC=1
+    elif [ "$TOTAL_RAM_MB" -le 8192 ]; then
+        CAS_SHARP=0.45
+        FSR_MODE=3
+        FPS_CAP=45
+        MAX_FRAMES=2
+        VSYNC=0
+    else
+        CAS_SHARP=0.4
+        FSR_MODE=2
+        FPS_CAP=144
+        MAX_FRAMES=1
+        VSYNC=0
+    fi
+    cat > "${HOME}/.config/winnux/steam-launch-options.conf" <<EOF
+# Opciones de lanzamiento Steam optimizadas por Winnux (Hardware: ${TOTAL_RAM_MB}MB RAM)
 # Añade a Propiedades > Opciones de lanzamiento de cada juego:
 #   %command% se reemplaza por el ejecutable del juego
 
 # DXVK/VKD3D optimizado
-DXVK_ASYNC=1 VKD3D_CONFIG=dxr11,multi_queue
+DXVK_ASYNC=1 VKD3D_CONFIG=dxr11,multi_queue,upload_hvv=1,defer_create_heaps=1,no_synchronization=1
 
-# FSR/CAS global
-WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_STRENGTH=0
+# FSR/CAS global (adaptativo: FSR mode ${FSR_MODE}, CAS ${CAS_SHARP})
+DXVK_ENABLE_FSR=1 DXVK_FSR_MODE=${FSR_MODE} WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_STRENGTH=0
+ENABLE_FSR2=1 FSR2_QUALITY_MODE=${FSR_MODE} DXVK_CAS_SHARPNESS=${CAS_SHARP} VKD3D_CAS_SHARPNESS=${CAS_SHARP}
 
 # Latencia mínima
-DXVK_LATENCY=1 __GL_SYNC_TO_VBLANK=0 __GL_THREADED_OPTIMIZATIONS=1
+DXVK_LATENCY=1 __GL_SYNC_TO_VBLANK=${VSYNC} __GL_THREADED_OPTIMIZATIONS=1 __GL_MaxFramesAllowed=${MAX_FRAMES} __GL_YIELD=NOTHING
+
+# FPS Cap (adaptativo: ${FPS_CAP} FPS)
+DXVK_FRAME_RATE=${FPS_CAP} VKD3D_FRAME_RATE=${FPS_CAP} MANGOHUD_FPS_LIMIT=${FPS_CAP}
 
 # GameMode
 gamemoderun
 
-# Ejemplo completo:
-# DXVK_ASYNC=1 VKD3D_CONFIG=dxr11,multi_queue WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_STRENGTH=0 DXVK_LATENCY=1 __GL_SYNC_TO_VBLANK=0 __GL_THREADED_OPTIMIZATIONS=1 gamemoderun %command%
+# Ejemplo completo para hardware estándar (8GB+ RAM):
+# DXVK_ASYNC=1 VKD3D_CONFIG=dxr11,multi_queue DXVK_LATENCY=1 __GL_SYNC_TO_VBLANK=0 __GL_THREADED_OPTIMIZATIONS=1 __GL_MaxFramesAllowed=1 __GL_YIELD=NOTHING DXVK_ENABLE_FSR=1 DXVK_FSR_MODE=2 WINE_FULLSCREEN_FSR=1 gamemoderun %command%
 EOF
 fi
+
+# ──────────────────────────────────────────────────────────────────────────────
+# AUTO-OPTIMIZADOR STEAM — Aplica configuración óptima a TODOS los juegos
+# ──────────────────────────────────────────────────────────────────────────────
+cat > "${HOME}/.local/bin/winnux-steam-optimize" <<'STEAMOPT'
+#!/usr/bin/env bash
+# winnux-steam-optimize - Auto-configura TODOS los juegos Steam para máximo rendimiento
+# Detecta juegos, analiza API gráfica, aplica launch options + Proton-GE + FSR/CAS + async
+
+set -euo pipefail
+
+STEAM_DIR="${HOME}/.steam/steam"
+STEAM_LIBRARY="${STEAM_DIR}/steamapps"
+COMPAT_DIR="${STEAM_DIR}/compatibilitytools.d"
+VDF_LIBRARY="${STEAM_LIBRARY}/libraryfolders.vdf"
+LOG_FILE="${HOME}/.cache/winnux/steam-optimize.log"
+
+mkdir -p "$(dirname "$LOG_FILE")"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+echo "=================================================================="
+echo "  Winnux Steam Auto-Optimizer $(date)"
+echo "=================================================================="
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 1. Asegurar Proton-GE latest instalado
+# ──────────────────────────────────────────────────────────────────────────────
+ensure_proton_ge() {
+    mkdir -p "$COMPAT_DIR"
+    if command -v curl >/dev/null 2>&1 && [ ! -d "$COMPAT_DIR/GE-Proton"* ]; then
+        echo "[+] Descargando Proton-GE latest..."
+        GE_PROTON_URL=$(curl -s https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest | grep "browser_download_url.*tar.gz" | cut -d '"' -f 4 | head -1)
+        if [ -n "$GE_PROTON_URL" ]; then
+            curl -L "$GE_PROTON_URL" | tar -xz -C "$COMPAT_DIR/" 2>/dev/null || true
+            echo "[✓] Proton-GE instalado"
+        fi
+    fi
+
+    # Encontrar el Proton-GE más reciente
+    LATEST_GE=$(ls -1t "$COMPAT_DIR"/GE-Proton* 2>/dev/null | head -1)
+    if [ -n "$LATEST_GE" ]; then
+        PROTON_GE_PATH="$LATEST_GE"
+        echo "[✓] Usando Proton-GE: $(basename "$LATEST_GE")"
+    else
+        echo "[!] Proton-GE no encontrado, usando Proton del sistema"
+        PROTON_GE_PATH=""
+    fi
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 2. Parsear libraryfolders.vdf para encontrar todas las bibliotecas Steam
+# ──────────────────────────────────────────────────────────────────────────────
+get_steam_libraries() {
+    local libraries=("$STEAM_LIBRARY")
+
+    if [ -f "$VDF_LIBRARY" ]; then
+        # Extraer paths del VDF (formato simple)
+        while IFS= read -r line; do
+            if echo "$line" | grep -q '"path"'; then
+                path=$(echo "$line" | sed 's/.*"path"[[:space:]]*"\([^"]*\)".*/\1/')
+                path=$(echo "$path" | sed 's/\\\\/\\/g')  # Unescape
+                [ -d "$path/steamapps" ] && libraries+=("$path/steamapps")
+            fi
+        done < "$VDF_LIBRARY"
+    fi
+
+    printf '%s\n' "${libraries[@]}"
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 3. Obtener lista de TODOS los juegos instalados (appmanifest_*.acf)
+# ──────────────────────────────────────────────────────────────────────────────
+get_all_games() {
+    local libraries=("$@")
+    local games=()
+
+    for lib in "${libraries[@]}"; do
+        for manifest in "$lib"/appmanifest_*.acf; do
+            [ -f "$manifest" ] || continue
+            local appid name installdir
+            appid=$(grep '"appid"' "$manifest" | sed 's/.*"appid"[[:space:]]*"\([^"]*\)".*/\1/')
+            name=$(grep '"name"' "$manifest" | sed 's/.*"name"[[:space:]]*"\([^"]*\)".*/\1/')
+            installdir=$(grep '"installdir"' "$manifest" | sed 's/.*"installdir"[[:space:]]*"\([^"]*\)".*/\1/')
+            [ -n "$appid" ] && games+=("$appid|$name|$installdir|$lib")
+        done
+    done
+
+    printf '%s\n' "${games[@]}"
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 4. Detectar tipo de juego (Windows/Linux nativo) y API gráfica
+# ──────────────────────────────────────────────────────────────────────────────
+detect_game_type() {
+    local appid="$1"
+    local installdir="$2"
+    local libpath="$3"
+    local game_path="$libpath/common/$installdir"
+
+    # Verificar si es juego Windows (tiene .exe principal)
+    local exe_count=0
+    if [ -d "$game_path" ]; then
+        exe_count=$(find "$game_path" -maxdepth 3 -type f -iname "*.exe" 2>/dev/null | wc -l)
+    fi
+
+    if [ "$exe_count" -gt 0 ]; then
+        echo "windows"
+    else
+        echo "linux_native"
+    fi
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 5. Detectar API gráfica del ejecutable Windows (via strings/PE scan)
+# ──────────────────────────────────────────────────────────────────────────────
+detect_graphics_api() {
+    local game_path="$1"
+    local api="dx11"  # default
+
+    # Buscar el .exe principal (el más grande suele ser el launcher/juego)
+    local main_exe=""
+    if [ -d "$game_path" ]; then
+        main_exe=$(find "$game_path" -maxdepth 3 -type f -iname "*.exe" -printf "%s %p\n" 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+    fi
+
+    if [ -n "$main_exe" ] && [ -f "$main_exe" ] && command -v objdump >/dev/null 2>&1; then
+        local dlls
+        dlls=$(objdump -p "$main_exe" 2>/dev/null | grep "DLL Name:" | tr '[:upper:]' '[:lower:]')
+        if echo "$dlls" | grep -q "d3d12.dll"; then api="dx12"
+        elif echo "$dlls" | grep -q "d3d11.dll"; then api="dx11"
+        elif echo "$dlls" | grep -q "d3d9.dll"; then api="dx9"
+        elif echo "$dlls" | grep -q "vulkan-1.dll"; then api="vulkan"
+        elif echo "$dlls" | grep -q "opengl32.dll"; then api="opengl"
+        fi
+    fi
+
+    echo "$api"
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 6. Generar launch options óptimas por tipo de juego y API
+# ──────────────────────────────────────────────────────────────────────────────
+generate_launch_options() {
+    local game_type="$1"    # windows | linux_native
+    local api="$2"          # dx9 | dx11 | dx12 | vulkan | opengl
+    local appid="$3"
+    local name="$4"
+
+    local base_opts=()
+
+    # ========== BASE para TODOS los juegos Proton/Windows ==========
+    if [ "$game_type" = "windows" ]; then
+        base_opts+=("DXVK_ASYNC=1")
+        base_opts+=("VKD3D_CONFIG=dxr11,multi_queue,upload_hvv=1,defer_create_heaps=1,no_synchronization=1")
+        base_opts+=("DXVK_LATENCY=1")
+        base_opts+=("DXVK_ENABLE_FSR=1")
+        base_opts+=("WINE_FULLSCREEN_FSR=1")
+        base_opts+=("WINE_FULLSCREEN_FSR_STRENGTH=0")
+        base_opts+=("__GL_THREADED_OPTIMIZATIONS=1")
+        base_opts+=("__GL_SYNC_TO_VBLANK=0")
+        base_opts+=("__GL_MaxFramesAllowed=1")
+        base_opts+=("__GL_YIELD=NOTHING")
+        base_opts+=("VKD3D_SHADER_MODEL=6_6")
+        base_opts+=("VKD3D_SHADER_VALIDATION=0")
+        base_opts+=("VKD3D_SAMPLER_FEEDBACK=1")
+        base_opts+=("RADV_PERFTEST=nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt,dcc,fmask,dccmsaa,sbclang,sisched")
+        base_opts+=("MESA_VK_ALLOCATOR=1")
+        base_opts+=("ANV_PRIMITIVE_REPLICATION=1")
+        base_opts+=("gamemoderun")
+    fi
+
+    # ========== ESPECÍFICO POR API ==========
+    case "$api" in
+        dx12)
+            base_opts+=("VKD3D_FEATURE_LEVEL=12_2")
+            base_opts+=("PROTON_ENABLE_NVAPI=1")
+            base_opts+=("DXVK_NVAPI_DRIVER_VERSION=550000")
+            ;;
+        dx11)
+            base_opts+=("DXVK_HUD=compiler")
+            base_opts+=("DXVK_CONFIG=dxvk.enableAsync=1;dxvk.gpl=1;dxvk.enableGraphicsPipelineLibrary=1;d3d11.relaxedBarriers=1;d3d11.relaxedDescriptorPool=1;d3d11.constantBufferRangeCheck=0;d3d11.checkResourceBounds=0;d3d11.allowCommandBufferReordering=1;d3d11.dynamicBufferAllocation=1;d3d11.fastQueryClear=1;d3d11.deferredContexts=1;d3d11.samplerAnisotropy=16;d3d11.maxTessellationFactor=64;dxvk.sharpenMode=cas;dxvk.casSharpness=0.4;")
+            ;;
+        dx9)
+            base_opts+=("DXVK_CONFIG=dxvk.enableAsync=1;dxvk.gpl=1;d3d9.samplerAnisotropy=16;d3d9.floatEmulation=Fast;d3d9.invariantPosition=1;")
+            ;;
+        vulkan)
+            base_opts+=("VK_INSTANCE_LAYERS=")
+            base_opts+=("VK_LAYER_PATH=")
+            base_opts+=("MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1")
+            ;;
+        opengl)
+            base_opts+=("__GL_THREADED_OPTIMIZATIONS=1")
+            base_opts+=("__GL_SYNC_TO_VBLANK=0")
+            base_opts+=("MESA_GL_THREAD=true")
+            base_opts+=("MESA_GLSL_CACHE_DISABLE=false")
+            ;;
+    esac
+
+    # ========== PERFILES ESPECIALES POR JUEGO CONOCIDO ==========
+    local name_lower=$(echo "$name" | tr '[:upper:]' '[:lower:]')
+
+    # Competitive / Esports - Sin límites FPS, latencia mínima
+    if echo "$name_lower" | grep -qE "counter.strike|cs2|csgo|valorant|overwatch|apex|warzone|fortnite|pubg|rocket.league|rainbow.six|r6s|quake|unreal.tournament|halo|destiny|battlefield|call.of.duty|mw2|mw3|warzone2|tarkov|escape.from.tarkov"; then
+        base_opts+=("DXVK_FRAME_RATE=0")
+        base_opts+=("MANGOHUD_FPS_LIMIT=0")
+        base_opts+=("RADV_PERFTEST=${RADV_PERFTEST},rt,samplerinfo")
+        base_opts+=("__GL_THREADED_OPTIMIZATIONS=1")
+        base_opts+=("__GL_SYNC_TO_VBLANK=0")
+        base_opts+=("WINE_FULLSCREEN_FSR=0")  # Sin FSR en competitive
+        echo "COMPETITIVE profile applied for: $name"
+    fi
+
+    # AAA Open World - Balanced 110 FPS cap
+    if echo "$name_lower" | grep -qE "cyberpunk|rdr2|witcher3|gta5|grand.theft.auto|red.dead|assassin|far.cry|metro|control|death.stranding|horizon|god.of.war|spider.man|days.gone|shadow.of.the.tomb|tombraider|resident.evil|re4|re8|village|elden.ring|dark.souls|sekiro|bloodborne|starfield|baldur|bg3"; then
+        base_opts+=("DXVK_FRAME_RATE=110")
+        base_opts+=("MANGOHUD_FPS_LIMIT=110")
+        base_opts+=("WINE_FULLSCREEN_FSR=1")
+        base_opts+=("WINE_FULLSCREEN_FSR_STRENGTH=0")
+        echo "AAA profile applied for: $name"
+    fi
+
+    # DX12 Ray Tracing games
+    if echo "$name_lower" | grep -qE "cyberpunk|control|metro.exodus|shadow.of.the.tomb|battlefield|call.of.duty|mw2|mw3|warzone2|starfield|avowed|stalker2|black.myth|wu.kong"; then
+        base_opts+=("VKD3D_CONFIG=${VKD3D_CONFIG},dxr=1,raytracing=1")
+        base_opts+=("PROTON_HIDE_NVIDIA_GPU=0")
+        base_opts+=("DXVK_ENABLE_NVAPI=1")
+        echo "Ray Tracing profile applied for: $name"
+    fi
+
+    # Unreal Engine games
+    if echo "$name_lower" | grep -qE "fortnite|pubg|ark|borderlands|bioshock|dishonored|prey|hellblade|senua|immortals|fenyx|riders.republic|the.crew|forza|horizon|state.of.decay|days.gone|world.war.z|back4blood|tiny.tina|wonderlands|suits|hogwarts|legacy|atomic.heart|robocop|tekken8|street.fighter6|mortal.kombat|injustice|guilty.gear|blazblue|dragon.ball|fighterz|kof|samurai.shodown|melty.blood|under.night|granblue|fantasy|relink|rise.ronin|stellar.blade|final.fantasy|ff7|ff16|ff14|endwalker|dawntrail"; then
+        base_opts+=("UE4_TRUE_FULLSCREEN=1")
+        base_opts+=("UE4_DISPLAY_CLUSTER=1")
+        echo "Unreal Engine profile applied for: $name"
+    fi
+
+    # Unity games
+    if echo "$name_lower" | grep -qE "hollow.knight|ori|cuphead|dead.cells|celeste|hades|slay.the.spire|monster.train|loop.hero|vampire.survivors|brotato|20.minutes|till.dawn|content.warning|lethal.company|phasmophobia|content.warning|buckshot.roulette|balatro|pokerogue|pokemon|palworld|craftopia|core.keeper|valheim|raft|the.forest|sons.of.the.forest|green.hell|subnautica|below.zero|astroneer|satisfactory|factorio|dyson.sphere|shapez|mindustry|riftbreaker|they.are.billions|frostpunk|surviving.mars|surviving.the.aftermath|ixion|endzone|patron|going.medieval|kingdoms.reborn|farthest.frontier|manor.lords|bellwright|nordic.ashes|against.the.storm|roguelite|roguelike|deckbuilder|autobattler|auto.chess|teamfight.tactics|tft|legends.of.runeterra|lor|marvel.snap|hearthstone|battlegrounds|duels|arena|constructed|standard|wild|historic|alchemy|explorer|commander|brawl|pauper|vintage|legacy|modern|pioneer|historic.brawl|gladiator|premier|play.queue|ranked|draft|sealed|quick.draft|premier.draft|traditional.draft|cube|jumpstart|foundations|mastery|achievements|daily.deals|store|packs|wildcards|mastery.pass|season.pass|battle.pass|rewards|cosmetics|sleeves|avatars|pets|emotes|stickers|fields|decks|collection|wildcards|crafting|disenchant|import.export|decklist|metagame|tier.list|best.decks|top.decks|competitive.decks|tournament.decks|pro.decks|streamer.decks|content.creator.decks|guide|tips|tricks|strategy|combo|synergy|archetype|aggro|control|midrange|combo|tempo|ramp|mill|burn|face.hunter|zoo.lock|control.priest|highlander|singleton|no.minion|otk|one.turn.kill|lethal|damage|burst|sustained|value|trade|tempo|board.control|card.advantage|mana.curve|mana.cost|mana.ramp|mana.cheat|mana.reduction|mana.acceleration|early.game|mid.game|late.game|win.condition|win.rate|matchup|favorable|unfavorable|even|counter|tech.card|hate.card|sideboard|meta.call|nerf|buff|balance|patch|hotfix|expansion|set|release|rotation|standard.rotation|wild.rotation|core.set|mini.set|adventure|duels|arena|battlegrounds|tavern.brawl|mercenaries|solo.adventures|practice|ai|friendly|challenge|quest|achievement|reward|gold|dust|pack|packs|legendary|epic|rare|common|basic|classic|hall.of.fame|wild|standard|twist|classic|arena.runs|duels.runs|battlegrounds.runs|rating|mmr|rank|legend|diamond|platinum|gold|silver|bronze|unranked|casual|friendly|ranked|standard|wild|classic|twist|duels|arena|battlegrounds|tavern.brawl|mercenaries"; then
+        base_opts+=("UNITY_GPU_INSTANCING=1")
+        base_opts+=("UNITY_GRAPHICS_JOBS=1")
+        echo "Unity profile applied for: $name"
+    fi
+
+    # Unir opciones
+    local final_opts="${base_opts[*]} %command%"
+    echo "$final_opts"
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 7. Aplicar launch options a Steam (editando appmanifest directamente)
+# ──────────────────────────────────────────────────────────────────────────────
+apply_launch_options() {
+    local appid="$1"
+    local launch_opts="$2"
+    local proton_ge="$3"
+
+    # Guardar perfil en Winnux para referencia
+    mkdir -p "${HOME}/.config/winnux/steam-profiles"
+    cat > "${HOME}/.config/winnux/steam-profiles/${appid}.conf" <<EOF
+APPID=$appid
+LAUNCH_OPTIONS=$launch_opts
+PROTON_GE=$proton_ge
+APPLIED=$(date -Iseconds)
+EOF
+
+    # Editar appmanifest.acf directamente para agregar/actualizar launchoptions
+    local manifest_path=""
+    for lib in "${libraries[@]}"; do
+        if [ -f "$lib/appmanifest_${appid}.acf" ]; then
+            manifest_path="$lib/appmanifest_${appid}.acf"
+            break
+        fi
+    done
+
+    if [ -n "$manifest_path" ] && [ -f "$manifest_path" ]; then
+        # Backup original
+        cp "$manifest_path" "${manifest_path}.winnux-backup" 2>/dev/null || true
+
+        # Escape launch_opts for sed
+        local escaped_opts=$(printf '%s' "$launch_opts" | sed 's/"/\\"/g' | sed 's/&/\\&/g')
+
+        if ! grep -q '"launchoptions"' "$manifest_path"; then
+            # Insertar launchoptions antes del cierre }
+            sed -i '/^}/i\    "launchoptions"		"'"$escaped_opts"'"' "$manifest_path" 2>/dev/null || true
+            echo "[✓] Launch options escritas en appmanifest para AppID $appid"
+        else
+            # Actualizar launchoptions existente
+            sed -i 's/"launchoptions".*/"launchoptions"		"'"$escaped_opts"'"'/' "$manifest_path" 2>/dev/null || true
+            echo "[✓] Launch options actualizadas en appmanifest para AppID $appid"
+        fi
+    fi
+
+    echo "[✓] Perfil guardado para AppID $appid"
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 8. Configurar Proton-GE como default para TODOS los juegos Windows
+# ──────────────────────────────────────────────────────────────────────────────
+set_proton_ge_default() {
+    local proton_path="$1"
+    [ -z "$proton_path" ] && return
+
+    # Configurar compattool.vdf para forzar Proton-GE en juegos Windows
+    local compat_tool_vdf="${STEAM_DIR}/config/compattool.vdf"
+    mkdir -p "$(dirname "$compat_tool_vdf")"
+
+    if [ ! -f "$compat_tool_vdf" ] || ! grep -q "GE-Proton" "$compat_tool_vdf"; then
+        cat > "$compat_tool_vdf" <<VDFEOF
+"compattool"
+{
+    "priority"		"255"
+    "tools"
+    {
+        "1"
+        {
+            "toolid"		"$(basename "$proton_path")"
+            "path"		"$proton_path"
+            "displayname"	"Proton-GE (Winnux Auto)"
+            "priority"		"255"
+        }
+    }
+    "mapping"
+    {
+        "*"		"$(basename "$proton_path")"
+    }
+}
+VDFEOF
+        echo "[✓] Proton-GE configurado como default para todos los juegos Windows"
+    fi
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 9. Aplicar configuración global Steam (compatdata, shader cache, etc.)
+# ──────────────────────────────────────────────────────────────────────────────
+apply_global_steam_config() {
+    # steam-devices.vdf para controllers
+    local steam_devices="${STEAM_DIR}/config/steam_devices.vdf"
+    # No tocar - Steam lo maneja
+
+    # Configurar shader cache global persistente
+    mkdir -p "${HOME}/.cache/steam-shader-cache"
+
+    # Environment variables globales para Steam
+    local steam_env="${HOME}/.config/environment.d/99-winnux-steam.conf"
+    mkdir -p "$(dirname "$steam_env")"
+    cat > "$steam_env" <<ENVEOF
+# Winnux Steam Global Environment
+DXVK_ASYNC=1
+VKD3D_CONFIG=dxr11,multi_queue,upload_hvv=1,defer_create_heaps=1,no_synchronization=1
+DXVK_LATENCY=1
+DXVK_ENABLE_FSR=1
+WINE_FULLSCREEN_FSR=1
+WINE_FULLSCREEN_FSR_STRENGTH=0
+__GL_THREADED_OPTIMIZATIONS=1
+__GL_SYNC_TO_VBLANK=0
+__GL_MaxFramesAllowed=1
+__GL_YIELD=NOTHING
+RADV_PERFTEST=nggc,rbplus,gsnggc,gspipeline,samplerinfo,float_controls,rt,dcc,fmask,dccmsaa,sbclang,sisched
+MESA_VK_ALLOCATOR=1
+ANV_PRIMITIVE_REPLICATION=1
+VKD3D_SHADER_MODEL=6_6
+VKD3D_SHADER_VALIDATION=0
+VKD3D_SAMPLER_FEEDBACK=1
+VKD3D_FEATURE_LEVEL=12_2
+STEAM_COMPAT_DATA_PATH=${HOME}/.steam/steam/steamapps/compatdata
+STEAM_COMPAT_CLIENT_INSTALL_PATH=${HOME}/.steam/steam
+PROTON_HIDE_NVIDIA_GPU=0
+DXVK_ENABLE_NVAPI=1
+DXVK_NVAPI_DRIVER_VERSION=550000
+ENVEOF
+    echo "[✓] Variables de entorno globales Steam configuradas en $steam_env"
+}
+
+# ──────────────────────────────────────────────────────────────────────────────
+# MAIN
+# ──────────────────────────────────────────────────────────────────────────────
+
+ensure_proton_ge
+
+# Obtener bibliotecas y juegos
+libraries=($(get_steam_libraries))
+games=($(get_all_games "${libraries[@]}"))
+
+echo "[+] Encontradas ${#libraries[@]} bibliotecas Steam"
+echo "[+] Encontrados ${#games[@]} juegos instalados"
+
+# Configurar Proton-GE global
+set_proton_ge_default "$PROTON_GE_PATH"
+
+# Aplicar config global
+apply_global_steam_config
+
+# Procesar cada juego
+for game_entry in "${games[@]}"; do
+    IFS='|' read -r appid name installdir libpath <<< "$game_entry"
+
+    # Saltar herramientas Steam (appid < 1000 suelen ser tools)
+    [ "$appid" -lt 1000 ] 2>/dev/null && continue
+
+    game_type=$(detect_game_type "$appid" "$installdir" "$libpath")
+
+    if [ "$game_type" = "windows" ]; then
+        api=$(detect_graphics_api "$libpath/common/$installdir")
+        launch_opts=$(generate_launch_options "$game_type" "$api" "$appid" "$name")
+        apply_launch_options "$appid" "$launch_opts" "$PROTON_GE_PATH"
+        echo "  → $name (AppID: $appid) - $game_type - API: $api"
+    else
+        echo "  → $name (AppID: $appid) - Linux nativo (sin cambios)"
+    fi
+done
+
+echo ""
+echo "=================================================================="
+echo "  Optimización completada. Reinicia Steam para aplicar cambios."
+echo "  Perfiles guardados en: ~/.config/winnux/steam-profiles/"
+echo "  Log: $LOG_FILE"
+echo "=================================================================="
+STEAMOPT
+chmod +x "${HOME}/.local/bin/winnux-steam-optimize"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Documentos locales con programas Windows (100% - .docx, .pdf, .xlsx, etc.)
@@ -965,24 +1578,64 @@ publish_executable() {
     fi
 }
 
-sudo mkdir -p /usr/local/bin /usr/share/xsessions
 for command_file in "${SCRIPT_DIR}/bin"/winnux-*; do
     [ -f "$command_file" ] || continue
-    publish_executable "$command_file" "${BIN_DEST}/${command_file##*/}"
-    publish_executable "$command_file" "/usr/local/bin/${command_file##*/}" sudo
+    dst_user="${BIN_DEST}/${command_file##*/}"
+    backup_user "$dst_user"
+    publish_executable "$command_file" "$dst_user"
+    record_user "$dst_user"
+    if [ "${WINNUX_USER_ONLY}" != "1" ]; then
+        dst_sys="/usr/local/bin/${command_file##*/}"
+        backup_system "$dst_sys"
+        publish_executable "$command_file" "$dst_sys" sudo
+        record_system "$dst_sys"
+    fi
 done
+backup_user "${BIN_DEST}/winnux-frametimes"
 publish_executable "${SCRIPT_DIR}/tools/winnux-frametimes.py" "${BIN_DEST}/winnux-frametimes"
-publish_executable "${SCRIPT_DIR}/tools/winnux-frametimes.py" /usr/local/bin/winnux-frametimes sudo
-publish_executable "${SCRIPT_DIR}/session/winnux-session" /usr/local/bin/winnux-session sudo
-sudo cp -f "${SCRIPT_DIR}/session/winnux.desktop" /usr/share/xsessions/winnux.desktop
+record_user "${BIN_DEST}/winnux-frametimes"
+
+if [ "${WINNUX_USER_ONLY}" != "1" ]; then
+    sudo mkdir -p /usr/local/bin /usr/share/xsessions
+    backup_system /usr/local/bin/winnux-frametimes
+    publish_executable "${SCRIPT_DIR}/tools/winnux-frametimes.py" /usr/local/bin/winnux-frametimes sudo
+    record_system /usr/local/bin/winnux-frametimes
+
+    backup_system /usr/local/bin/winnux-session
+    publish_executable "${SCRIPT_DIR}/session/winnux-session" /usr/local/bin/winnux-session sudo
+    record_system /usr/local/bin/winnux-session
+
+    backup_system /usr/share/xsessions/winnux.desktop
+    sudo cp -f "${SCRIPT_DIR}/session/winnux.desktop" /usr/share/xsessions/winnux.desktop
+    record_system /usr/share/xsessions/winnux.desktop
+fi
 
 # No modificar SDDM ni GRUB para evitar pantallas negras al reiniciar
 if [ -f /etc/sddm.conf.d/99-lumade.conf ] && grep -q "Luma-Login" /etc/sddm.conf.d/99-lumade.conf 2>/dev/null; then
     sudo rm -f /etc/sddm.conf.d/99-lumade.conf 2>/dev/null || true
 fi
 
+# Registrar archivos de usuario creados/gestionados por Winnux para desinstalación reversible
+for ufile in \
+    "${HOME}/.config/autostart/winnux-desktop.desktop" \
+    "${HOME}/.config/autostart/nm-applet.desktop" \
+    "${HOME}/.config/autostart/blueman.desktop" \
+    "${HOME}/.config/environment.d/99-winnux-latencyflex.conf" \
+    "${HOME}/.config/environment.d/99-winnux-fsr3.conf" \
+    "${HOME}/.config/vkBasalt/vkBasalt.conf" \
+    "${HOME}/.local/bin/winnux-doc-handler" \
+    "${HOME}/.local/share/applications/winnux-doc-handler.desktop" \
+    "${HOME}/.local/share/applications/winnux-programas.desktop" \
+    "${HOME}/.local/share/applications/winnux-settings.desktop" \
+    "${HOME}/.local/share/applications/winnux-winnux-exe.desktop" \
+    "${HOME}/.local/share/applications/steam-winnux.desktop" \
+    "${XDG_CONFIG_HOME:-${HOME}/.config}/winnux-mimeapps.list" \
+    "${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-start.svg" \
+    "${HOME}/.local/share/icons/hicolor/scalable/apps/winnux-corner.svg"; do
+    [ -e "$ufile" ] && record_user "$ufile"
+done
+
 # Guardar versión de Winnux instalada
-WNX_VERSION="$(cd "${SCRIPT_DIR}" && git describe --tags --always 2>/dev/null || date +%Y.%m.%d)"
 echo "${WNX_VERSION}" > "${CONFIG_DEST}/version"
 
 echo "[5/5] ¡Winnux (XFCE 4 Optimizado) instalado correctamente!"

@@ -63,8 +63,17 @@ apply_theme() {
     LM_SCH="${HOME}/.local/share/gnome-shell/extensions/logomenu@aryan_k/schemas"
     if [ -d "$LM_SCH" ]; then
         TUX_SUB=$([ "$target" = "dark" ] && echo "activities" || echo "activities-black")
-        TUX_ICON="/home/plumst/Documentos/Win/WhiteSur-gtk-theme/src/assets/gnome-shell/${TUX_SUB}/activities-tux.svg"
-        [ -f "$TUX_ICON" ] && gsettings --schemadir "$LM_SCH" set org.gnome.shell.extensions.logo-menu custom-icon-path "$TUX_ICON" 2>/dev/null || true
+        TUX_ICON=""
+        for cand_tux in \
+            "${XDG_DATA_HOME:-$HOME/.local/share}/winnux/assets/activities-tux.svg" \
+            "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/assets/activities-tux.svg" \
+            "${HOME}/.local/share/themes/${GTK_THEME}/gnome-shell/assets/activities-tux.svg"; do
+            if [ -f "$cand_tux" ]; then
+                TUX_ICON="$cand_tux"
+                break
+            fi
+        done
+        [ -n "$TUX_ICON" ] && [ -f "$TUX_ICON" ] && gsettings --schemadir "$LM_SCH" set org.gnome.shell.extensions.logo-menu custom-icon-path "$TUX_ICON" 2>/dev/null || true
     fi
 
     for ini in "${HOME}/.config/gtk-3.0/settings.ini" "${HOME}/.config/gtk-4.0/settings.ini"; do

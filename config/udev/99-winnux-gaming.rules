@@ -73,11 +73,51 @@ KERNEL=="timer", GROUP="audio", MODE="0660"
 # BLOCK DEVICES — Prioridad I/O para discos de juegos (NVMe/SSD)
 # ──────────────────────────────────────────────────────────────────────────────
 ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/scheduler}="none"
+ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/read_ahead_kb}="1024"
+ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/nr_requests}="256"
 ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/scheduler}="mq-deadline"
+ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/read_ahead_kb}="2048"
 ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline"
+ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/read_ahead_kb}="512"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # GPU COMPUTE — Permisos para OpenCL/CUDA compute (render group)
 # ──────────────────────────────────────────────────────────────────────────────
 SUBSYSTEM=="misc", KERNEL=="kfd", GROUP="render", MODE="0666"  # AMD HSA/KFD
 SUBSYSTEM=="misc", KERNEL=="ion", GROUP="render", MODE="0660"   # Android/Ion
+
+# NVIDIA CUDA / OpenCL
+SUBSYSTEM=="char", KERNEL=="nvidia*", GROUP="render", MODE="0666"
+SUBSYSTEM=="char", KERNEL=="nvidiactl", GROUP="render", MODE="0666"
+SUBSYSTEM=="char", KERNEL=="nvidia-modeset", GROUP="render", MODE="0666"
+SUBSYSTEM=="char", KERNEL=="nvidia-uvm", GROUP="render", MODE="0666"
+SUBSYSTEM=="char", KERNEL=="nvidia-uvm-tools", GROUP="render", MODE="0666"
+
+# Intel GPU compute
+SUBSYSTEM=="drm", KERNEL=="renderD*", GROUP="render", MODE="0666"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# CPU PERFORMANCE — Desactivar throttling para gaming
+# ──────────────────────────────────────────────────────────────────────────────
+SUBSYSTEM=="cpu", ACTION=="add|change", ATTR{cpuidle/state*/disable}="1"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# INPUT DEVICE STABILITY — Mouse/Keyboard polling y power management
+# ──────────────────────────────────────────────────────────────────────────────
+# USB autosuspend off para todos los dispositivos de input
+SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", ATTR{power/control}="on"
+SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", ATTR{power/autosuspend_delay_ms}="0"
+
+# HID devices (mouse, keyboard, gamepad) - max polling rate
+SUBSYSTEM=="hid", ATTR{power/control}="on"
+SUBSYSTEM=="hidraw", ATTR{power/control}="on"
+
+# Input devices - evita power management que causa lag
+SUBSYSTEM=="input", KERNEL=="event*", ATTR{power/control}="on"
+SUBSYSTEM=="input", KERNEL=="mouse*", ATTR{power/control}="on"
+
+# Mouse polling rate 1000Hz via udev (requiere driver support)
+SUBSYSTEM=="usb", ATTRS{bInterfaceClass}=="03", ATTRS{bInterfaceProtocol}=="02", RUN+="/bin/sh -c 'echo 1 > /sys$DEVPATH/power/level'"
+
+# Disable USB selective suspend for input
+SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="03", TEST=="power/autosuspend", ATTR{power/autosuspend}="-1"

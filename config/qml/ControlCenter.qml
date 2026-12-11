@@ -40,6 +40,13 @@ Rectangle {
             panelScroll.contentY = 0
             root.forceActiveFocus()
         }
+        function onWifiPasswordRequired(ssid) {
+            if (root.currentPage === "wifi") {
+                root.pendingSsid = ssid
+                passField.text = ""
+                passField.forceActiveFocus()
+            }
+        }
     }
 
     onCurrentPageChanged: panelScroll.contentY = 0
